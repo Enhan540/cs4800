@@ -1261,7 +1261,8 @@ def create_app(database_override=None):
 
     @app.get("/privacy")
     def privacy():
-        return render_template("privacy.html", support_email=app.config["SUPPORT_EMAIL"])
+        # The developer address is never shown; questions go through the feedback form.
+        return render_template("privacy.html")
 
     def safe_next_url(value):
         parsed = urlsplit(value or "")

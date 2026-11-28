@@ -165,3 +165,11 @@ def test_details_prompt_matches_the_chosen_type(secured):
     client = app.test_client()
     assert "What would you like Group Planner to do?" in client.get("/feedback?type=suggestion").get_data(as_text=True)
     assert "What did you expect, and what happened instead?" in client.get("/feedback?type=bug").get_data(as_text=True)
+
+
+def test_privacy_page_never_shows_the_developer_address(secured):
+    app, _db, _ids, _password = secured
+    app.config.update(SUPPORT_EMAIL="support-canary@example.invalid", FEEDBACK_EMAIL="feedback-canary@example.invalid")
+    page = app.test_client().get("/privacy").get_data(as_text=True)
+    assert "canary@example.invalid" not in page and "mailto:" not in page
+    assert 'href="/feedback?type=suggestion&amp;from=privacy"' in page
