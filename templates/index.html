@@ -6,6 +6,13 @@
   <div class="button-row"><a class="button" href="{{ url_for('create_group') }}">+ Create Group</a></div>
 </section>
 
+{% if getting_started %}<section class="card account-section" data-getting-started data-complete="{{ 'true' if getting_started.complete else 'false' }}" aria-labelledby="getting-started-heading" style="margin-bottom: 2rem;">
+  <p class="eyebrow">Getting started</p>
+  <h2 id="getting-started-heading"><span data-gs-summary="card">{{ getting_started.done_count }} of {{ getting_started.steps|length }} steps done</span><span data-gs-note{% if not getting_started.complete %} hidden{% endif %}> · All set!</span></h2>
+  {% include 'partials/getting_started_steps.html' %}
+  <form method="post" action="{{ url_for('hide_getting_started') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button secondary" type="submit">No thanks, hide this</button></form>
+</section>{% endif %}
+
 <section class="stats-grid" aria-label="Application summary">
   <article class="stat"><strong>{{ stats.groups }}</strong><span>Groups</span></article>
   <article class="stat"><strong>{{ stats.members }}</strong><span>Members</span></article>

@@ -230,6 +230,8 @@ def test_demo_creation_requires_login_and_csrf(secured):
 
 def test_dashboard_and_member_lists_exclude_demo_data(secured):
     app, db, ids, password = secured
+    # This test is about the pages' own content, not the getting-started checklist.
+    db.accounts.update_one({"_id": ids["owner"]}, {"$set": {"getting_started_hidden": True}})
     client, _proof, group = create_demo(app, db, ids, password)
     dashboard = client.get("/dashboard").get_data(as_text=True)
     assert "(demo)" not in dashboard and "Practice planning with fake members" not in dashboard

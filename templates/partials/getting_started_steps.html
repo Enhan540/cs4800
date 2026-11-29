@@ -1,0 +1,7 @@
+<ol class="delete-summary">
+  {% for step in getting_started.steps %}<li data-step="{{ step.key }}">
+    <strong><span data-gs-mark aria-hidden="true">{{ '✓' if step.done else '○' }}</span><span data-gs-sr class="visually-hidden">{{ 'Done: ' if step.done else 'To do: ' }}</span> {{ step.title }}</strong>
+    <span class="muted"> {{ step.hint }}</span>
+    <span data-gs-action{% if step.done %} hidden{% endif %}>{% if step.post %}<form method="post" action="{{ step.post }}" style="display:inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button secondary" type="submit">{{ step.action }}</button></form>{% else %}<a class="button secondary" href="{{ step.link }}">{{ step.action }}</a>{% endif %}</span>
+  </li>{% endfor %}
+</ol>
