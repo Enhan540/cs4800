@@ -47,3 +47,12 @@ def test_an_email_given_at_signup_is_still_validated_and_unique(secured):
     assert db.accounts.find_one({"normalized_username": "bad-email-user"}) is None
     assert signup(app.test_client(), "taken-email-user", "owner@example.invalid").status_code == 400
     assert db.accounts.find_one({"normalized_username": "taken-email-user"}) is None
+
+
+def test_forgot_password_page_warns_that_reset_email_will_not_arrive(secured):
+    app, _db, _ids, _password = secured
+    page = app.test_client().get("/forgot-password").get_data(as_text=True)
+    assert "Password reset emails aren't working yet." in page
+    assert 'aria-describedby="reset-delivery-notice"' in page
+    assert 'href="/feedback?type=bug&amp;from=forgot_password"' in page
+    assert "mailto:" not in page
