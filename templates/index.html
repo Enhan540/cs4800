@@ -6,6 +6,19 @@
   <div class="button-row"><a class="button" href="{{ url_for('create_group') }}">+ Create Group</a></div>
 </section>
 
+{% if getting_started %}<section class="card account-section" aria-labelledby="getting-started-heading">
+  <p class="eyebrow">Getting started</p>
+  <h2 id="getting-started-heading">{{ getting_started.done_count }} of {{ getting_started.steps|length }} steps done</h2>
+  <ol class="delete-summary">
+    {% for step in getting_started.steps %}<li>
+      <strong>{% if step.done %}<span aria-hidden="true">✓</span><span class="visually-hidden">Done: </span>{% else %}<span aria-hidden="true">○</span><span class="visually-hidden">To do: </span>{% endif %} {{ step.title }}</strong>
+      <span class="muted"> {{ step.hint }}</span>
+      {% if not step.done %}{% if step.post %}<form method="post" action="{{ step.post }}" style="display:inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button secondary" type="submit">{{ step.action }}</button></form>{% else %}<a class="button secondary" href="{{ step.link }}">{{ step.action }}</a>{% endif %}{% endif %}
+    </li>{% endfor %}
+  </ol>
+  <form method="post" action="{{ url_for('hide_getting_started') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button secondary" type="submit">No thanks, hide this</button></form>
+</section>{% endif %}
+
 <section class="stats-grid" aria-label="Application summary">
   <article class="stat"><strong>{{ stats.groups }}</strong><span>Groups</span></article>
   <article class="stat"><strong>{{ stats.members }}</strong><span>Members</span></article>

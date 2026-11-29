@@ -370,6 +370,15 @@
     "login_guard": true
   },
   {
+    "endpoint": "hide_getting_started",
+    "path": "/account/getting-started/hide",
+    "methods": [
+      "POST"
+    ],
+    "access": "authenticated",
+    "login_guard": true
+  },
+  {
     "endpoint": "index",
     "path": "/",
     "methods": [
@@ -666,6 +675,15 @@
   {
     "endpoint": "set_password",
     "path": "/account/password/set",
+    "methods": [
+      "POST"
+    ],
+    "access": "authenticated",
+    "login_guard": true
+  },
+  {
+    "endpoint": "show_getting_started",
+    "path": "/account/getting-started/show",
     "methods": [
       "POST"
     ],

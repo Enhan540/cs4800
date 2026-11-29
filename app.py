@@ -3060,13 +3060,69 @@ def create_app(database_override=None):
             except PyMongoError:
                 app.logger.exception("Unable to load dashboard data")
                 flash("Some dashboard data could not be loaded.", "error")
+        getting_started = None
+        if database is not None:
+            try:
+                getting_started = getting_started_checklist(database, current_account_id())
+            except PyMongoError:
+                app.logger.exception("Unable to load the getting-started checklist")
         return render_template(
             "index.html",
             stats=stats,
             groups=groups,
             upcoming_plans=upcoming_plans,
             pending_invitations=pending_invitations,
+            getting_started=getting_started,
         )
+
+    def getting_started_checklist(db, account_id):
+        """Steps ticked from the person's own data. Returns None when it should be hidden."""
+        account = db.accounts.find_one({"_id": account_id}, {"getting_started_hidden": 1})
+        if not account or account.get("getting_started_hidden"):
+            return None
+        profile_ids = [item["_id"] for item in db.users.find({"linked_account_id": account_id}, {"_id": 1})]
+        groups = list(db.groups.find({"account_ids": account_id}, {"is_demo": 1, "account_ids": 1}))
+        group_ids = [group["_id"] for group in groups]
+        real_ids = [group["_id"] for group in groups if not group.get("is_demo")]
+        steps = [
+            {"key": "availability", "title": "Add your weekly availability",
+             "hint": "Tell Group Planner when you're free each week.",
+             "done": bool(profile_ids) and db.availability.count_documents({"user_id": {"$in": profile_ids}}) > 0,
+             "link": url_for("account_availability"), "action": "Add availability"},
+            {"key": "demo", "title": "Try a demo group",
+             "hint": "Practice with five fake members. Nothing is shared.",
+             "done": any(group.get("is_demo") for group in groups) or bool(real_ids),
+             "post": url_for("create_demo_group"), "action": "Create a demo group"},
+            {"key": "plan", "title": "Create a plan and find a time",
+             "hint": "Open a group, choose Create Plan, and see the best times.",
+             "done": bool(group_ids) and db.plans.count_documents({"group_id": {"$in": group_ids}}) > 0,
+             "link": url_for("groups"), "action": "Open your groups"},
+            {"key": "people", "title": "Invite people, or add members without accounts",
+             "hint": "Use + Invite for people with accounts, or add members who haven't signed up.",
+             "done": bool(real_ids) and (
+                 any(len(group.get("account_ids", [])) > 1 for group in groups if not group.get("is_demo"))
+                 or db.users.count_documents({"is_managed": True, "managed_group_id": {"$in": real_ids}}) > 0
+                 or db.group_invites.count_documents({"invited_by_user_id": account_id}) > 0),
+             "link": url_for("groups"), "action": "Open your groups"},
+        ]
+        if all(step["done"] for step in steps):
+            return None
+        return {"steps": steps, "done_count": sum(1 for step in steps if step["done"])}
+
+    @app.post("/account/getting-started/hide")
+    @login_required
+    def hide_getting_started():
+        require_database().accounts.update_one(
+            {"_id": current_account_id()}, {"$set": {"getting_started_hidden": True}})
+        flash("The getting-started checklist is hidden. You can bring it back from Account.", "success")
+        return redirect(url_for("dashboard"))
+
+    @app.post("/account/getting-started/show")
+    @login_required
+    def show_getting_started():
+        require_database().accounts.update_one(
+            {"_id": current_account_id()}, {"$unset": {"getting_started_hidden": ""}})
+        return redirect(url_for("dashboard"))
 
     @app.route("/users", methods=["GET", "POST"])
     @login_required
