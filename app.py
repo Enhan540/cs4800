@@ -3122,7 +3122,7 @@ def create_app(database_override=None):
         real_ids = [group["_id"] for group in groups if not group.get("is_demo")]
         steps = [
             {"key": "availability", "title": "Add your weekly availability",
-             "hint": "Tell Group Planner when you're free each week.",
+             "hint": "Set your usual weekly hours once. They repeat every week and work for every group.",
              "done": bool(profile_ids) and db.availability.count_documents({"user_id": {"$in": profile_ids}}) > 0,
              "link": url_for("account_availability"), "action": "Add availability"},
             {"key": "demo", "title": "Try a demo group",

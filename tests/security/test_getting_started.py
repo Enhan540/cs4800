@@ -205,3 +205,13 @@ def test_markup_hooks_and_script_are_wired_for_signed_in_pages_only(secured):
     script = client.get("/static/js/getting-started.js")
     assert script.status_code == 200 and b"prefers-reduced-motion" in script.data and b"container.animate" in script.data
     assert "getting-started.js" not in app.test_client().get("/login").get_data(as_text=True)
+
+
+def test_availability_is_explained_in_plain_words_where_people_meet_it(secured):
+    app, db, ids, password = secured
+    anonymous = app.test_client().get("/").get_data(as_text=True)
+    assert "Set your usual weekly hours once. No grid to fill in for every event." in anonymous
+    client, _headers, account = fresh_account(app, db, password)
+    page = client.get(f"/users/{account}/availability").get_data(as_text=True)
+    assert "What is availability?" in page and "not tied to one event" in page and "repeats every week" in page
+    assert "Set your usual weekly hours once. They repeat every week and work for every group." in client.get("/dashboard").get_data(as_text=True)
