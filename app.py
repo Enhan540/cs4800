@@ -289,6 +289,17 @@ def create_app(database_override=None):
         }
 
     @app.context_processor
+    def getting_started_popup_context():
+        """The checklist as a corner popup on every page except the dashboard, which shows the full card."""
+        if (not current_user.is_authenticated or database is None
+                or request.endpoint in {"dashboard", "static", None}):
+            return {}
+        try:
+            return {"getting_started_popup": getting_started_checklist(database, current_account_id())}
+        except PyMongoError:
+            return {}
+
+    @app.context_processor
     def notification_context():
         if not current_user.is_authenticated or database is None:
             return {"notifications": [], "notification_unread_count": 0, "sidebar_groups": []}

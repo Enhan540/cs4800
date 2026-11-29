@@ -104,3 +104,43 @@ def test_other_accounts_checklists_are_independent(secured):
     seer, _headers, _other = fresh_account(app, db, password, "seer")
     hider.post("/account/getting-started/hide", headers=hider_headers)
     assert card(hider)[1] is False and card(seer)[1] is True
+
+
+def popup(client, path):
+    return 'class="getting-started-popup"' in client.get(path).get_data(as_text=True)
+
+
+@pytest.mark.parametrize("path", ["/groups", "/account", "/groups/create"])
+def test_corner_popup_appears_on_other_pages_but_not_the_dashboard(secured, path):
+    app, db, _ids, password = secured
+    client, _headers, _account = fresh_account(app, db, password)
+    assert popup(client, path)
+    assert not popup(client, "/dashboard") and card(client)[1]
+    page = client.get(path).get_data(as_text=True)
+    assert "Getting started · 0/4" in page and "Try a demo group" in page and 'action="/account/getting-started/hide"' in page
+
+
+def test_popup_follows_progress_and_disappears_when_hidden_or_done(secured):
+    app, db, ids, password = secured
+    client, headers, account = fresh_account(app, db, password)
+    db.availability.insert_one({"user_id": account, "day": "Monday", "day_order": 0, "start_time": "09:00", "end_time": "10:00"})
+    assert "Getting started · 1/4" in client.get("/groups").get_data(as_text=True)
+    client.post("/account/getting-started/hide", headers=headers)
+    assert not popup(client, "/groups")
+    done = app.test_client()
+    login(done, "owner", password)
+    assert not popup(done, "/groups")  # every step is already done
+
+
+def test_popup_never_shows_to_signed_out_visitors(secured):
+    app, _db, _ids, _password = secured
+    anonymous = app.test_client()
+    for path in ("/", "/login", "/privacy", "/feedback"):
+        assert not popup(anonymous, path)
+
+
+def test_dashboard_card_has_space_below_it(secured):
+    app, db, _ids, password = secured
+    client, _headers, _account = fresh_account(app, db, password)
+    page = client.get("/dashboard").get_data(as_text=True)
+    assert 'aria-labelledby="getting-started-heading" style="margin-bottom: 2rem;"' in page

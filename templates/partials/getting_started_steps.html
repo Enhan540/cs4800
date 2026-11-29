@@ -1,0 +1,7 @@
+<ol class="delete-summary">
+  {% for step in getting_started.steps %}<li>
+    <strong>{% if step.done %}<span aria-hidden="true">✓</span><span class="visually-hidden">Done: </span>{% else %}<span aria-hidden="true">○</span><span class="visually-hidden">To do: </span>{% endif %} {{ step.title }}</strong>
+    <span class="muted"> {{ step.hint }}</span>
+    {% if not step.done %}{% if step.post %}<form method="post" action="{{ step.post }}" style="display:inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button secondary" type="submit">{{ step.action }}</button></form>{% else %}<a class="button secondary" href="{{ step.link }}">{{ step.action }}</a>{% endif %}{% endif %}
+  </li>{% endfor %}
+</ol>
