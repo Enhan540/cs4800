@@ -1800,6 +1800,27 @@ def create_app(database_override=None):
         token = issue_account_token(db, account["_id"], "verify_email", email)
         return send_verification_email(app, recipient=email, token=token)
 
+    SIGNUP_SOURCE = re.compile(r"[a-z0-9][a-z0-9_-]{0,31}")
+
+    @app.before_request
+    def remember_signup_source():
+        """Remember a link's ?ref=label until sign-up so we can see which links brought people.
+
+        Only a short lowercase label is kept, in the session, first link wins, and it is
+        never shown on a page or written to logs.
+        """
+        if (request.method != "GET" or request.endpoint in {None, "static"}
+                or current_user.is_authenticated or session.get("signup_ref")):
+            return None
+        label = request.args.get("ref", "").strip().casefold()
+        if SIGNUP_SOURCE.fullmatch(label):
+            session["signup_ref"] = label
+        return None
+
+    def signup_source_fields():
+        label = session.get("signup_ref")
+        return {"signup_source": label} if label else {}
+
     @app.before_request
     def enforce_legacy_password_setup():
         if (current_user.is_authenticated and legacy_password_setup_pending(current_user.document)
@@ -1860,11 +1881,13 @@ def create_app(database_override=None):
                 "must_change_password": False,
                 "created_at": now,
                 "updated_at": now,
+                **signup_source_fields(),
             }
             if email:
                 document.update({"email": email, "normalized_email": email, "email_normalized": email, "email_verified": False})
             try:
                 result = db.accounts.insert_one(document)
+                session.pop("signup_ref", None)
             except DuplicateKeyError:
                 flash("Username is already taken.", "error")
                 return render_template("register.html", username=username), 400
@@ -2207,9 +2230,11 @@ def create_app(database_override=None):
             "must_change_password": False,
             "created_at": now,
             "updated_at": now,
+            **signup_source_fields(),
         }
         try:
             result = db.accounts.insert_one(account_document)
+            session.pop("signup_ref", None)
         except DuplicateKeyError:
             flash("That Google identity is already connected. Please try again.", "error")
             return redirect(url_for("login"))
