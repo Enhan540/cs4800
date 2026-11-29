@@ -47,7 +47,7 @@ def test_steps_tick_from_real_data(secured):
     assert "1 of 4 steps done" in card(client)[0]
     client.post("/groups/demo", headers=headers)
     page = card(client)[0]
-    assert "2 of 4 steps done" in page and '<span class="visually-hidden">Done: </span>' in page
+    assert "2 of 4 steps done" in page and '<span data-gs-sr class="visually-hidden">Done: </span>' in page
     demo = db.groups.find_one({"is_demo": True, "owner_account_id": account})
     db.plans.insert_one({"group_id": demo["_id"], "title": "Practice", "status": "planning"})
     assert "3 of 4 steps done" in card(client)[0]
@@ -65,12 +65,15 @@ def test_inviting_or_adding_a_member_without_an_account_completes_the_last_step(
     assert "2 of 4 steps done" in page  # a real group counts for step 2; Grandma for step 4
 
 
-def test_checklist_disappears_when_everything_is_done(secured):
+def test_finished_checklist_shows_four_of_four_so_the_page_can_celebrate(secured):
     app, db, ids, password = secured
-    # The seeded owner has a shared group and a plan; add availability.
-    client, _headers = app.test_client(), {}
+    # The seeded owner has availability, a shared group and a plan: every step is done.
+    client = app.test_client()
     login(client, "owner", password)
-    assert card(client)[1] is False
+    page, shown = card(client)
+    assert shown and "4 of 4 steps done" in page and 'data-complete="true"' in page
+    assert "All set!" in page and "<span data-gs-note> · All set!</span>" in page  # visible, not hidden
+    assert page.count("data-gs-action hidden") == 4  # every action button is already hidden
 
 
 def test_hide_and_show_only_change_the_own_flag(secured):
@@ -129,7 +132,9 @@ def test_popup_follows_progress_and_disappears_when_hidden_or_done(secured):
     assert not popup(client, "/groups")
     done = app.test_client()
     login(done, "owner", password)
-    assert not popup(done, "/groups")  # every step is already done
+    finished = done.get("/groups").get_data(as_text=True)
+    assert 'class="getting-started-popup"' in finished and 'data-complete="true"' in finished
+    assert "Getting started · 4/4" in finished
 
 
 def test_popup_never_shows_to_signed_out_visitors(secured):
@@ -144,3 +149,59 @@ def test_dashboard_card_has_space_below_it(secured):
     client, _headers, _account = fresh_account(app, db, password)
     page = client.get("/dashboard").get_data(as_text=True)
     assert 'aria-labelledby="getting-started-heading" style="margin-bottom: 2rem;"' in page
+
+
+def test_status_endpoint_reports_progress_for_the_signed_in_account_only(secured):
+    app, db, ids, password = secured
+    client, headers, account = fresh_account(app, db, password)
+    other, _other_headers, _other_account = fresh_account(app, db, password, "other")
+    response = client.get("/account/getting-started/status")
+    assert response.status_code == 200 and response.headers["Cache-Control"] == "no-store"
+    status = response.get_json()
+    assert status["hidden"] is False and status["complete"] is False and status["done_count"] == 0 and status["total"] == 4
+    assert [step["key"] for step in status["steps"]] == ["availability", "demo", "plan", "people"]
+    assert not any(step["done"] for step in status["steps"])
+    db.availability.insert_one({"user_id": account, "day": "Monday", "day_order": 0, "start_time": "09:00", "end_time": "10:00"})
+    status = client.get("/account/getting-started/status").get_json()
+    assert status["done_count"] == 1 and status["steps"][0] == {"key": "availability", "done": True}
+    assert other.get("/account/getting-started/status").get_json()["done_count"] == 0
+    assert set(status) == {"hidden", "complete", "done_count", "total", "steps"}  # nothing else is exposed
+
+
+def test_status_reports_complete_and_hidden(secured):
+    app, db, ids, password = secured
+    owner = app.test_client()
+    proof = login(owner, "owner", password)
+    assert owner.get("/account/getting-started/status").get_json()["complete"] is True
+    owner.post("/account/getting-started/hide", headers={"X-CSRF-Token": proof})
+    assert owner.get("/account/getting-started/status").get_json() == {"hidden": True}
+
+
+def test_status_needs_login(secured):
+    app, _db, _ids, _password = secured
+    response = app.test_client().get("/account/getting-started/status")
+    assert response.status_code in {302, 401}
+
+
+def test_script_hides_quietly_without_a_message_on_the_next_page(secured):
+    app, db, ids, password = secured
+    client, headers, account = fresh_account(app, db, password)
+    response = client.post("/account/getting-started/hide",
+                           headers={**headers, "X-Requested-With": "XMLHttpRequest", "Accept": "application/json"})
+    assert response.status_code == 200 and response.get_json() == {"ok": True}
+    assert db.accounts.find_one({"_id": account})["getting_started_hidden"] is True
+    assert "checklist is hidden" not in client.get("/groups").get_data(as_text=True)
+
+
+def test_markup_hooks_and_script_are_wired_for_signed_in_pages_only(secured):
+    app, db, ids, password = secured
+    client, _headers, _account = fresh_account(app, db, password)
+    dashboard = client.get("/dashboard").get_data(as_text=True)
+    for hook in ('data-getting-started data-complete="false"', 'data-step="availability"', "data-gs-mark", "data-gs-sr",
+                 "data-gs-action", 'data-gs-summary="card"', "data-gs-note hidden"):
+        assert hook in dashboard, hook
+    assert 'data-gs-summary="popup"' in client.get("/groups").get_data(as_text=True)
+    assert '<script src="/static/js/getting-started.js" data-status-url="/account/getting-started/status" defer></script>' in dashboard
+    script = client.get("/static/js/getting-started.js")
+    assert script.status_code == 200 and b"prefers-reduced-motion" in script.data and b"container.animate" in script.data
+    assert "getting-started.js" not in app.test_client().get("/login").get_data(as_text=True)

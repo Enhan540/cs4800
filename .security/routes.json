@@ -297,6 +297,15 @@
     "login_guard": false
   },
   {
+    "endpoint": "getting_started_status",
+    "path": "/account/getting-started/status",
+    "methods": [
+      "GET"
+    ],
+    "access": "authenticated",
+    "login_guard": true
+  },
+  {
     "endpoint": "google_auth",
     "path": "/auth/google",
     "methods": [

@@ -3116,15 +3116,29 @@ def create_app(database_override=None):
                  or db.group_invites.count_documents({"invited_by_user_id": account_id}) > 0),
              "link": url_for("groups"), "action": "Open your groups"},
         ]
-        if all(step["done"] for step in steps):
-            return None
-        return {"steps": steps, "done_count": sum(1 for step in steps if step["done"])}
+        done_count = sum(1 for step in steps if step["done"])
+        return {"steps": steps, "done_count": done_count, "complete": done_count == len(steps)}
+
+    @app.get("/account/getting-started/status")
+    @login_required
+    def getting_started_status():
+        checklist = getting_started_checklist(require_database(), current_account_id())
+        payload = {"hidden": True} if checklist is None else {
+            "hidden": False, "complete": checklist["complete"], "done_count": checklist["done_count"],
+            "total": len(checklist["steps"]),
+            "steps": [{"key": step["key"], "done": step["done"]} for step in checklist["steps"]],
+        }
+        response = jsonify(payload)
+        response.headers["Cache-Control"] = "no-store"
+        return response
 
     @app.post("/account/getting-started/hide")
     @login_required
     def hide_getting_started():
         require_database().accounts.update_one(
             {"_id": current_account_id()}, {"$set": {"getting_started_hidden": True}})
+        if wants_json_response():
+            return jsonify({"ok": True})
         flash("The getting-started checklist is hidden. You can bring it back from Account.", "success")
         return redirect(url_for("dashboard"))
 
