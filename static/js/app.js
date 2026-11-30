@@ -989,15 +989,19 @@ document.addEventListener("DOMContentLoaded", () => {
   const dayPicker = availabilityPopover?.querySelector("[data-availability-days]");
   const selectedAvailabilityDays = () => dayPicker
     ? Array.from(dayPicker.querySelectorAll("input:checked")).map((box) => box.value) : [];
+  // The time in the popup's fields, or the last good range while someone is mid-typing.
+  const currentWindowRange = () => {
+    const typedStart = parseTime(availabilityForm.elements.start_time.value);
+    const typedEnd = parseTime(availabilityForm.elements.end_time.value);
+    return typedStart !== null && typedEnd !== null && typedEnd > typedStart
+      ? [typedStart, typedEnd] : [availabilitySelection.start, availabilitySelection.end];
+  };
   const syncAvailabilityDrafts = () => {
     const selection = availabilitySelection;
     if (!selection || selection.block) return;
     const wanted = new Set(selectedAvailabilityDays());
     selection.drafts.forEach((draft, day) => { if (!wanted.has(day)) { draft.remove(); selection.drafts.delete(day); } });
-    const typedStart = parseTime(availabilityForm.elements.start_time.value);
-    const typedEnd = parseTime(availabilityForm.elements.end_time.value);
-    const [start, end] = typedStart !== null && typedEnd !== null && typedEnd > typedStart
-      ? [typedStart, typedEnd] : [selection.start, selection.end];
+    const [start, end] = currentWindowRange();
     wanted.forEach((day) => {
       let draft = selection.drafts.get(day);
       if (!draft) {
@@ -1008,6 +1012,23 @@ document.addEventListener("DOMContentLoaded", () => {
         selection.drafts.set(day, draft);
       }
       placeOnTrack(draft, start, end);
+    });
+    // Grab handles: top and bottom on every block set the time, left and right on the outer
+    // blocks add or remove days. Dragging one keeps the popup open and in step.
+    const ordered = Array.from(document.querySelectorAll("[data-availability-calendar-day]"))
+      .map((column) => column.dataset.day).filter((day) => wanted.has(day));
+    selection.drafts.forEach((draft, day) => {
+      draft.querySelectorAll(".draft-handle").forEach((handle) => handle.remove());
+      const edges = ["top", "bottom"];
+      if (day === ordered[0]) edges.push("left");
+      if (day === ordered[ordered.length - 1]) edges.push("right");
+      edges.forEach((edge) => {
+        const handle = document.createElement("span");
+        handle.className = "draft-handle";
+        handle.dataset.edge = edge;
+        handle.setAttribute("aria-hidden", "true");
+        draft.appendChild(handle);
+      });
     });
   };
   const closeAvailabilityPopover = (restoreFocus = true) => {
@@ -1022,11 +1043,14 @@ document.addEventListener("DOMContentLoaded", () => {
   };
   const positionAvailabilityPopover = () => {
     if (!availabilityPopover?.open || !availabilitySelection) return;
-    const {column, anchorMinute, spanFirst, spanLast} = availabilitySelection;
+    const {column, anchorMinute, block} = availabilitySelection;
     const track = column.querySelector(".calendar-day-track").getBoundingClientRect();
     // A multi-day rectangle keeps the popup beside the whole span instead of on top of it.
-    const firstTrack = (spanFirst || column).querySelector(".calendar-day-track").getBoundingClientRect();
-    const lastTrack = (spanLast || column).querySelector(".calendar-day-track").getBoundingClientRect();
+    const picked = block ? [] : selectedAvailabilityDays();
+    const spanned = Array.from(document.querySelectorAll("[data-availability-calendar-day]"))
+      .filter((day) => picked.includes(day.dataset.day));
+    const firstTrack = (spanned[0] || column).querySelector(".calendar-day-track").getBoundingClientRect();
+    const lastTrack = (spanned[spanned.length - 1] || column).querySelector(".calendar-day-track").getBoundingClientRect();
     const width = availabilityPopover.offsetWidth, height = availabilityPopover.offsetHeight;
     const mobile = window.innerWidth <= 600;
     let left = lastTrack.right + 12;
@@ -1179,21 +1203,95 @@ document.addEventListener("DOMContentLoaded", () => {
       label.textContent = `${chartTime(box.start)} – ${chartTime(box.end)}`;
     });
   };
-  const dragFrame = () => {
-    if (!drag?.active || drag.cancelled) return;
-    // Near the top or bottom edge of the chart, keep scrolling so any time can be reached.
+  // Near the top or bottom edge of the chart, keep scrolling so any time can be reached.
+  const scrollChartNear = (clientY) => {
     const view = weeklyCalendar.getBoundingClientRect();
     const topEdge = view.top + 95, bottomEdge = view.bottom - 30;
-    if (drag.clientY < topEdge) weeklyCalendar.scrollTop -= Math.min(18, Math.max(2, (topEdge - drag.clientY) / 4));
-    else if (drag.clientY > bottomEdge) weeklyCalendar.scrollTop += Math.min(18, Math.max(2, (drag.clientY - bottomEdge) / 4));
+    if (clientY < topEdge) weeklyCalendar.scrollTop -= Math.min(18, Math.max(2, (topEdge - clientY) / 4));
+    else if (clientY > bottomEdge) weeklyCalendar.scrollTop += Math.min(18, Math.max(2, (clientY - bottomEdge) / 4));
+  };
+  const dragFrame = () => {
+    if (!drag?.active || drag.cancelled) return;
+    scrollChartNear(drag.clientY);
     drag.current = dragPoint(drag.clientX, drag.clientY);
     drawDragPreview();
     drag.frame = requestAnimationFrame(dragFrame);
   };
+
+  // After a drag ends the block stays, with grab handles on its edges, so it can keep growing.
+  let handleDrag = null;
+  const snapMinute = (minute) => Math.max(0, Math.min(1439, Math.round(minute / DRAG_STEP) * DRAG_STEP));
+  const applyHandleDrag = () => {
+    const selection = availabilitySelection;
+    if (!handleDrag || !selection || selection.block) return;
+    const point = dragPoint(handleDrag.clientX, handleDrag.clientY);
+    const columns = Array.from(weeklyCalendar.querySelectorAll("[data-availability-calendar-day]"));
+    const picked = selectedAvailabilityDays();
+    const indexes = columns.map((column, index) => (picked.includes(column.dataset.day) ? index : -1))
+      .filter((index) => index >= 0);
+    if (!indexes.length) return;
+    let first = Math.min(...indexes), last = Math.max(...indexes);
+    let [start, end] = currentWindowRange();
+    const {edge} = handleDrag;
+    if (edge === "top") start = Math.max(0, Math.min(snapMinute(point.minute), end - DRAG_STEP));
+    else if (edge === "bottom") end = Math.min(1439, Math.max(snapMinute(point.minute), start + DRAG_STEP));
+    else if (edge === "left") first = Math.min(point.column, last);
+    else if (edge === "right") last = Math.max(point.column, first);
+    if (edge === "left" || edge === "right") {
+      columns.forEach((column, index) => {
+        const box = dayPicker.querySelector(`input[value="${column.dataset.day}"]`);
+        if (box) box.checked = index >= first && index <= last;
+      });
+    } else {
+      ["start_time", "end_time"].forEach((name, index) => {
+        const input = availabilityForm.elements[name];
+        input.value = formatTime(index ? end : start);
+        input.dataset.lastAccepted = input.value;
+        input.setCustomValidity("");
+        input.classList.remove("time-input-invalid");
+      });
+      selection.start = start;
+      selection.end = end;
+      selection.anchorMinute = start;
+    }
+    syncAvailabilityDrafts();
+    clearAvailabilityError();
+    renderAvailabilitySelection();
+  };
+  const handleFrame = () => {
+    if (!handleDrag) return;
+    scrollChartNear(handleDrag.clientY);
+    applyHandleDrag();
+    handleDrag.frame = requestAnimationFrame(handleFrame);
+  };
+  const endHandleDrag = () => {
+    const finished = handleDrag;
+    handleDrag = null;
+    if (!finished) return;
+    cancelAnimationFrame(finished.frame);
+    weeklyCalendar.classList.remove("is-drawing");
+    if (weeklyCalendar.hasPointerCapture?.(finished.pointerId)) weeklyCalendar.releasePointerCapture(finished.pointerId);
+    swallowNextClick = true;
+    window.setTimeout(() => { swallowNextClick = false; }, 0);
+  };
+  weeklyCalendar?.addEventListener("pointerdown", (event) => {
+    const handle = event.target.closest?.(".draft-handle");
+    if (!handle || !event.isPrimary || (event.pointerType === "mouse" && event.button !== 0)) return;
+    if (!availabilitySelection || availabilitySelection.block || availabilitySaving) return;
+    event.preventDefault();
+    handleDrag = {
+      edge: handle.dataset.edge, pointerId: event.pointerId,
+      clientX: event.clientX, clientY: event.clientY, frame: 0,
+    };
+    weeklyCalendar.setPointerCapture?.(event.pointerId);
+    weeklyCalendar.classList.add("is-drawing");
+    hideBusyTooltip();
+    handleDrag.frame = requestAnimationFrame(handleFrame);
+  });
   weeklyCalendar?.addEventListener("pointerdown", (event) => {
     if (weeklyCalendar.dataset.availabilityEditable !== "true") return;
     if (event.button !== 0 || !event.isPrimary || event.pointerType === "touch") return;
-    if (!event.target.closest(".calendar-day-track") || event.target.closest("[data-availability-window]")) return;
+    if (!event.target.closest(".calendar-day-track") || event.target.closest("[data-availability-window], .draft-handle")) return;
     const point = dragPoint(event.clientX, event.clientY);
     drag = {
       pointerId: event.pointerId, startX: event.clientX, startY: event.clientY,
@@ -1224,6 +1322,13 @@ document.addEventListener("DOMContentLoaded", () => {
     );
   };
   document.addEventListener("pointermove", (event) => {
+    if (handleDrag && event.pointerId === handleDrag.pointerId) {
+      if (!(event.buttons & 1) && event.pointerType === "mouse") { endHandleDrag(); return; }
+      handleDrag.clientX = event.clientX;
+      handleDrag.clientY = event.clientY;
+      event.preventDefault();
+      return;
+    }
     if (!drag || event.pointerId !== drag.pointerId) return;
     if (!(event.buttons & 1)) { endDrag(event, true); return; }
     drag.clientX = event.clientX;
@@ -1241,10 +1346,12 @@ document.addEventListener("DOMContentLoaded", () => {
     event.preventDefault();
   });
   document.addEventListener("pointerup", (event) => {
-    if (drag && event.pointerId === drag.pointerId) endDrag(event, false);
+    if (handleDrag && event.pointerId === handleDrag.pointerId) endHandleDrag();
+    else if (drag && event.pointerId === drag.pointerId) endDrag(event, false);
   });
   document.addEventListener("pointercancel", (event) => {
-    if (drag && event.pointerId === drag.pointerId) endDrag(event, true);
+    if (handleDrag && event.pointerId === handleDrag.pointerId) endHandleDrag();
+    else if (drag && event.pointerId === drag.pointerId) endDrag(event, true);
   });
   document.addEventListener("keydown", (event) => {
     if (event.key !== "Escape" || !drag?.active || drag.cancelled) return;
@@ -1284,7 +1391,8 @@ document.addEventListener("DOMContentLoaded", () => {
   availabilityPopover?.addEventListener("cancel", (event) => { event.preventDefault(); closeAvailabilityPopover(); });
   document.addEventListener("pointerdown", (event) => {
     if (availabilityPopover?.open && !availabilityPopover.contains(event.target)
-      && !dialog?.contains(event.target) && !deleteDialog?.open) closeAvailabilityPopover(false);
+      && !dialog?.contains(event.target) && !deleteDialog?.open
+      && !event.target.closest?.(".draft-handle")) closeAvailabilityPopover(false);
   });
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && !event.defaultPrevented && !deleteDialog?.open) closeAvailabilityPopover();

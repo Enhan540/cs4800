@@ -543,6 +543,17 @@ tr:last-child td { border-bottom: 0; }
 .weekly-calendar.is-drawing { cursor: crosshair; }
 .weekly-calendar.is-drawing * { cursor: crosshair; }
 .calendar-draft-window.is-drawing { background: rgba(79, 70, 229, .22); border-style: solid; overflow: hidden; }
+.calendar-draft-window:not(.is-drawing) { overflow: visible; }
+.draft-handle { position: absolute; z-index: 5; pointer-events: auto; touch-action: none; }
+.draft-handle::after { content: ""; position: absolute; border: 2px solid var(--primary); border-radius: 999px; background: #fff; box-shadow: 0 1px 3px rgba(15, 23, 42, .3); }
+.draft-handle[data-edge="top"], .draft-handle[data-edge="bottom"] { left: 0; right: 0; height: 14px; cursor: ns-resize; }
+.draft-handle[data-edge="top"] { top: -7px; }
+.draft-handle[data-edge="bottom"] { bottom: -7px; }
+.draft-handle[data-edge="top"]::after, .draft-handle[data-edge="bottom"]::after { left: 50%; top: 3px; width: 28px; height: 8px; transform: translateX(-50%); }
+.draft-handle[data-edge="left"], .draft-handle[data-edge="right"] { top: 0; bottom: 0; width: 14px; cursor: ew-resize; }
+.draft-handle[data-edge="left"] { left: -7px; }
+.draft-handle[data-edge="right"] { right: -7px; }
+.draft-handle[data-edge="left"]::after, .draft-handle[data-edge="right"]::after { top: 50%; left: 3px; width: 8px; height: 28px; transform: translateY(-50%); }
 .calendar-draft-label { display: block; padding: .15rem .3rem; color: var(--primary); font-size: .68rem; font-weight: 700; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .availability-day-picker { min-width: 0; margin: 0 0 .85rem; border: 0; padding: 0; }
 .availability-day-picker legend { margin-bottom: .4rem; padding: 0; font-size: .8rem; font-weight: 700; }
