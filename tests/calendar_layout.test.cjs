@@ -61,3 +61,31 @@ test('picker moves off the submit button, then beside its container', () => {
   assert.deepEqual(run(`choosePopupPosition(${JSON.stringify(nearTop)}, ${JSON.stringify(size)}, ${JSON.stringify(viewport)}, ${JSON.stringify(lowSubmit)}, ${JSON.stringify(container)})`),
     {left: 406, top: 60});
 });
+
+test('a drag becomes a snapped time range and a span of day columns', () => {
+  const box = (anchor, current) => run(`dragWindow(${JSON.stringify(anchor)}, ${JSON.stringify(current)})`);
+  assert.deepEqual(box({minute: 541, column: 1}, {minute: 725, column: 3}),
+    {start: 540, end: 720, firstColumn: 1, lastColumn: 3});
+  // Dragging up or to the left flips the rectangle.
+  assert.deepEqual(box({minute: 720, column: 4}, {minute: 540, column: 2}),
+    {start: 540, end: 720, firstColumn: 2, lastColumn: 4});
+  // A click without movement still makes a one-step window on one day.
+  assert.deepEqual(box({minute: 600, column: 0}, {minute: 603, column: 0}),
+    {start: 600, end: 615, firstColumn: 0, lastColumn: 0});
+  // The bottom of the day and the top are clamped.
+  assert.deepEqual(box({minute: 1430, column: 6}, {minute: 2000, column: 6}),
+    {start: 1425, end: 1439, firstColumn: 6, lastColumn: 6});
+  assert.deepEqual(box({minute: -50, column: 0}, {minute: -10, column: 0}),
+    {start: 0, end: 15, firstColumn: 0, lastColumn: 0});
+});
+
+test('the day column under the pointer sticks to the nearest edge outside the chart', () => {
+  const rects = [{left: 100, right: 200}, {left: 205, right: 305}, {left: 310, right: 410}];
+  const at = (x) => run(`columnAtX(${JSON.stringify(rects)}, ${x})`);
+  assert.equal(at(150), 0);
+  assert.equal(at(250), 1);
+  assert.equal(at(-500), 0);
+  assert.equal(at(9000), 2);
+  assert.equal(at(202), 0); // in the gap: closer to the first column
+  assert.equal(at(204), 1);
+});

@@ -50,6 +50,32 @@ const freeSummaryText = (freeMinutes, totalMinutes) => {
   return `${hours ? `${hours}h` : ""}${hours && minutes ? " " : ""}${minutes ? `${minutes}m` : ""} free`;
 };
 
+// A drag across the weekly chart is a rectangle: down sets the time range (snapped to 15 minutes,
+// never shorter than one step), sideways picks the days that get the same window.
+const DRAG_STEP = 15;
+const dragWindow = (anchor, current) => {
+  const snap = (minute) => Math.max(0, Math.min(1439, Math.round(minute / DRAG_STEP) * DRAG_STEP));
+  const first = snap(anchor.minute), second = snap(current.minute);
+  // The last step of the day is 14 minutes (11:45 to 11:59 PM): the app has no 12:00 AM end.
+  const start = Math.min(first, second, 1425);
+  const end = Math.max(first, second, Math.min(1439, start + DRAG_STEP));
+  return {
+    start, end,
+    firstColumn: Math.min(anchor.column, current.column),
+    lastColumn: Math.max(anchor.column, current.column),
+  };
+};
+
+// The day column under a pointer; outside the chart it sticks to the nearest edge column.
+const columnAtX = (rects, x) => {
+  let best = 0, bestDistance = Infinity;
+  rects.forEach((rect, index) => {
+    const distance = x < rect.left ? rect.left - x : x > rect.right ? x - rect.right : 0;
+    if (distance < bestDistance) { best = index; bestDistance = distance; }
+  });
+  return best;
+};
+
 // Place a popup below or above its anchor (then beside its container) without covering `avoid`.
 const choosePopupPosition = (anchor, size, viewport, avoid = null, container = null) => {
   const gap = 6, margin = 8;
@@ -959,24 +985,52 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   };
   const clearAvailabilityError = () => { availabilityError.hidden = true; availabilityError.textContent = ""; };
+  // A new window can repeat on several days; edits and views always concern one window.
+  const dayPicker = availabilityPopover?.querySelector("[data-availability-days]");
+  const selectedAvailabilityDays = () => dayPicker
+    ? Array.from(dayPicker.querySelectorAll("input:checked")).map((box) => box.value) : [];
+  const syncAvailabilityDrafts = () => {
+    const selection = availabilitySelection;
+    if (!selection || selection.block) return;
+    const wanted = new Set(selectedAvailabilityDays());
+    selection.drafts.forEach((draft, day) => { if (!wanted.has(day)) { draft.remove(); selection.drafts.delete(day); } });
+    const typedStart = parseTime(availabilityForm.elements.start_time.value);
+    const typedEnd = parseTime(availabilityForm.elements.end_time.value);
+    const [start, end] = typedStart !== null && typedEnd !== null && typedEnd > typedStart
+      ? [typedStart, typedEnd] : [selection.start, selection.end];
+    wanted.forEach((day) => {
+      let draft = selection.drafts.get(day);
+      if (!draft) {
+        draft = document.createElement("span");
+        draft.className = "calendar-draft-window";
+        draft.setAttribute("aria-hidden", "true");
+        availabilityColumnForDay(day)?.querySelector(".calendar-day-track").appendChild(draft);
+        selection.drafts.set(day, draft);
+      }
+      placeOnTrack(draft, start, end);
+    });
+  };
   const closeAvailabilityPopover = (restoreFocus = true) => {
     if (availabilitySaving || !availabilityPopover?.open) return;
     if (activeTimeInput && availabilityPopover.contains(activeTimeInput)) closePicker(false);
     const target = availabilitySelection?.focusTarget;
     availabilitySelection?.block?.classList.remove("is-selected");
-    availabilitySelection?.draft?.remove();
+    availabilitySelection?.drafts?.forEach((draft) => draft.remove());
     availabilityPopover.close();
     availabilitySelection = null;
     if (restoreFocus && target?.isConnected) target.focus({preventScroll: true});
   };
   const positionAvailabilityPopover = () => {
     if (!availabilityPopover?.open || !availabilitySelection) return;
-    const {column, anchorMinute} = availabilitySelection;
+    const {column, anchorMinute, spanFirst, spanLast} = availabilitySelection;
     const track = column.querySelector(".calendar-day-track").getBoundingClientRect();
+    // A multi-day rectangle keeps the popup beside the whole span instead of on top of it.
+    const firstTrack = (spanFirst || column).querySelector(".calendar-day-track").getBoundingClientRect();
+    const lastTrack = (spanLast || column).querySelector(".calendar-day-track").getBoundingClientRect();
     const width = availabilityPopover.offsetWidth, height = availabilityPopover.offsetHeight;
     const mobile = window.innerWidth <= 600;
-    let left = track.right + 12;
-    if (left + width > window.innerWidth - 12) left = track.left - width - 12;
+    let left = lastTrack.right + 12;
+    if (left + width > window.innerWidth - 12) left = firstTrack.left - width - 12;
     left = Math.max(12, Math.min(left, window.innerWidth - width - 12));
     const top = track.top + anchorMinute / 1440 * track.height;
     availabilityPopover.style.left = `${mobile ? (window.innerWidth - width) / 2 : left}px`;
@@ -987,9 +1041,12 @@ document.addEventListener("DOMContentLoaded", () => {
   const renderAvailabilitySelection = () => {
     if (!availabilitySelection) return;
     const {column, block, mode} = availabilitySelection;
-    availabilityPopover.querySelector("[data-availability-date]").textContent = dateLabel(column);
+    const picked = selectedAvailabilityDays();
+    availabilityPopover.querySelector("[data-availability-date]").textContent = !block && picked.length > 1
+      ? `New weekly window on ${picked.length} days` : dateLabel(column);
     availabilityPreview.hidden = mode !== "view";
     availabilityForm.hidden = mode === "view";
+    if (dayPicker) dayPicker.hidden = Boolean(block);
     availabilityForm.action = block
       ? availabilityPopover.dataset.editUrlTemplate.replace("ENTRY_ID", block.dataset.entryId)
       : availabilityPopover.dataset.createUrl;
@@ -999,16 +1056,22 @@ document.addEventListener("DOMContentLoaded", () => {
     clearAvailabilityError();
     positionAvailabilityPopover();
   };
-  const openAvailabilityPopover = (column, minute, block = null, focusTarget = null) => {
+  // `options` comes from a drag: its time range, the days it covered, and the columns it spanned.
+  const openAvailabilityPopover = (column, minute, block = null, focusTarget = null, options = {}) => {
     if (!availabilityPopover || availabilitySaving) return;
     closeAvailabilityPopover(false);
     const start = block ? availabilityMinutes(block.dataset.startTime)
-      : Math.max(0, Math.min(1435, Math.round(minute / 5) * 5));
-    const end = block ? availabilityMinutes(block.dataset.endTime) : Math.min(start + 60, 1439);
+      : options.start ?? Math.max(0, Math.min(1435, Math.round(minute / 5) * 5));
+    const end = block ? availabilityMinutes(block.dataset.endTime) : options.end ?? Math.min(start + 60, 1439);
     availabilitySelection = {
       column, block, anchorMinute: minute, mode: block ? "view" : "create",
       focusTarget: focusTarget || block || column.querySelector(".calendar-day-track"),
+      start, end, drafts: new Map(), spanFirst: options.spanFirst, spanLast: options.spanLast,
     };
+    if (dayPicker) {
+      const chosen = new Set(options.days || [column.dataset.day]);
+      dayPicker.querySelectorAll("input").forEach((box) => { box.checked = chosen.has(box.value); });
+    }
     ["start_time", "end_time"].forEach((name, index) => {
       const input = availabilityForm.elements[name];
       input.value = formatTime(index ? end : start);
@@ -1017,15 +1080,7 @@ document.addEventListener("DOMContentLoaded", () => {
       input.classList.remove("time-input-invalid");
     });
     block?.classList.add("is-selected");
-    if (!block) {
-      const draft = document.createElement("span");
-      draft.className = "calendar-draft-window";
-      draft.style.top = `${start / 1440 * 100}%`;
-      draft.style.height = `${(end - start) / 1440 * 100}%`;
-      draft.setAttribute("aria-hidden", "true");
-      column.querySelector(".calendar-day-track").appendChild(draft);
-      availabilitySelection.draft = draft;
-    }
+    syncAvailabilityDrafts();
     renderAvailabilitySelection();
     availabilityPopover.show();
     positionAvailabilityPopover();
@@ -1081,6 +1136,128 @@ document.addEventListener("DOMContentLoaded", () => {
       }
     });
   });
+  dayPicker?.addEventListener("change", () => {
+    syncAvailabilityDrafts();
+    clearAvailabilityError();
+    renderAvailabilitySelection();
+  });
+
+  // Drag a rectangle on the chart: down sets the time range, sideways repeats it on other days.
+  // Mouse and pen only; a finger drag still scrolls the chart and a tap still adds a window.
+  let drag = null, swallowNextClick = false;
+  const dragTracks = () => Array.from(weeklyCalendar.querySelectorAll(".calendar-day-track"));
+  const dragPoint = (clientX, clientY) => {
+    const rects = dragTracks().map((track) => track.getBoundingClientRect());
+    return {column: columnAtX(rects, clientX), minute: (clientY - rects[0].top) / rects[0].height * 1440};
+  };
+  const clearDragPreviews = (state) => {
+    state.previews.forEach((preview) => preview.remove());
+    state.previews.clear();
+    weeklyCalendar.classList.remove("is-drawing");
+    cancelAnimationFrame(state.frame);
+  };
+  const drawDragPreview = () => {
+    const box = dragWindow(drag.anchor, drag.current);
+    dragTracks().forEach((track, index) => {
+      let preview = drag.previews.get(index);
+      if (index < box.firstColumn || index > box.lastColumn) {
+        preview?.remove();
+        drag.previews.delete(index);
+        return;
+      }
+      if (!preview) {
+        preview = document.createElement("span");
+        preview.className = "calendar-draft-window is-drawing";
+        preview.setAttribute("aria-hidden", "true");
+        preview.appendChild(document.createElement("span")).className = "calendar-draft-label";
+        track.appendChild(preview);
+        drag.previews.set(index, preview);
+      }
+      placeOnTrack(preview, box.start, box.end);
+      const label = preview.firstChild;
+      label.hidden = index !== drag.anchor.column;
+      label.textContent = `${chartTime(box.start)} – ${chartTime(box.end)}`;
+    });
+  };
+  const dragFrame = () => {
+    if (!drag?.active || drag.cancelled) return;
+    // Near the top or bottom edge of the chart, keep scrolling so any time can be reached.
+    const view = weeklyCalendar.getBoundingClientRect();
+    const topEdge = view.top + 95, bottomEdge = view.bottom - 30;
+    if (drag.clientY < topEdge) weeklyCalendar.scrollTop -= Math.min(18, Math.max(2, (topEdge - drag.clientY) / 4));
+    else if (drag.clientY > bottomEdge) weeklyCalendar.scrollTop += Math.min(18, Math.max(2, (drag.clientY - bottomEdge) / 4));
+    drag.current = dragPoint(drag.clientX, drag.clientY);
+    drawDragPreview();
+    drag.frame = requestAnimationFrame(dragFrame);
+  };
+  weeklyCalendar?.addEventListener("pointerdown", (event) => {
+    if (weeklyCalendar.dataset.availabilityEditable !== "true") return;
+    if (event.button !== 0 || !event.isPrimary || event.pointerType === "touch") return;
+    if (!event.target.closest(".calendar-day-track") || event.target.closest("[data-availability-window]")) return;
+    const point = dragPoint(event.clientX, event.clientY);
+    drag = {
+      pointerId: event.pointerId, startX: event.clientX, startY: event.clientY,
+      clientX: event.clientX, clientY: event.clientY, anchor: point, current: point,
+      active: false, cancelled: false, previews: new Map(), frame: 0,
+    };
+  });
+  const endDrag = (event, aborted) => {
+    const finished = drag;
+    drag = null;
+    if (!finished) return;
+    clearDragPreviews(finished);
+    if (weeklyCalendar.hasPointerCapture?.(finished.pointerId)) weeklyCalendar.releasePointerCapture(finished.pointerId);
+    if (!finished.active) return;
+    // The click that follows the release must not also open the single-click popup.
+    swallowNextClick = true;
+    window.setTimeout(() => { swallowNextClick = false; }, 0);
+    if (aborted || finished.cancelled) return;
+    const box = dragWindow(finished.anchor, dragPoint(event.clientX, event.clientY));
+    const columns = Array.from(weeklyCalendar.querySelectorAll("[data-availability-calendar-day]"));
+    const covered = columns.slice(box.firstColumn, box.lastColumn + 1);
+    openAvailabilityPopover(
+      columns[box.lastColumn], box.start, null, columns[finished.anchor.column].querySelector(".calendar-day-track"),
+      {
+        start: box.start, end: box.end, days: covered.map((column) => column.dataset.day),
+        spanFirst: columns[box.firstColumn], spanLast: columns[box.lastColumn],
+      },
+    );
+  };
+  document.addEventListener("pointermove", (event) => {
+    if (!drag || event.pointerId !== drag.pointerId) return;
+    if (!(event.buttons & 1)) { endDrag(event, true); return; }
+    drag.clientX = event.clientX;
+    drag.clientY = event.clientY;
+    if (drag.cancelled) return;
+    if (!drag.active) {
+      if (Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < 5) return;
+      drag.active = true;
+      weeklyCalendar.classList.add("is-drawing");
+      weeklyCalendar.setPointerCapture?.(event.pointerId);
+      hideBusyTooltip();
+      window.getSelection()?.removeAllRanges();
+      drag.frame = requestAnimationFrame(dragFrame);
+    }
+    event.preventDefault();
+  });
+  document.addEventListener("pointerup", (event) => {
+    if (drag && event.pointerId === drag.pointerId) endDrag(event, false);
+  });
+  document.addEventListener("pointercancel", (event) => {
+    if (drag && event.pointerId === drag.pointerId) endDrag(event, true);
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || !drag?.active || drag.cancelled) return;
+    drag.cancelled = true;
+    clearDragPreviews(drag);
+    event.preventDefault();
+  });
+  weeklyCalendar?.addEventListener("click", (event) => {
+    if (!swallowNextClick) return;
+    swallowNextClick = false;
+    event.stopPropagation();
+    event.preventDefault();
+  }, true);
   availabilityPopover?.querySelector("[data-availability-close]").addEventListener("click", () => closeAvailabilityPopover());
   availabilityPopover?.querySelector("[data-availability-edit]").addEventListener("click", () => {
     const block = availabilitySelection.block;
@@ -1143,13 +1320,28 @@ document.addEventListener("DOMContentLoaded", () => {
       return;
     }
     const body = new FormData(availabilityForm), action = availabilityForm.action;
+    const creating = !availabilitySelection.block;
+    body.delete("day_choice");
+    if (creating) {
+      const picked = selectedAvailabilityDays();
+      if (!picked.length) {
+        availabilityError.textContent = "Choose at least one day.";
+        availabilityError.hidden = false;
+        positionAvailabilityPopover();
+        return;
+      }
+      body.delete("day");
+      picked.forEach((day) => body.append("day", day));
+    }
     clearAvailabilityError();
     setAvailabilitySaving(true);
     try {
       const payload = await availabilityRequest(action, body);
-      const block = updateAvailabilityBlock(payload.entry);
-      availabilitySelection.focusTarget = block;
-      availabilityStatus.textContent = "Weekly availability saved.";
+      const saved = payload.entries || [payload.entry];
+      const blocks = saved.map((entry) => updateAvailabilityBlock(entry));
+      availabilitySelection.focusTarget = blocks[0];
+      availabilityStatus.textContent = saved.length > 1
+        ? `Weekly availability saved on ${saved.length} days.` : "Weekly availability saved.";
       setAvailabilitySaving(false);
       closeAvailabilityPopover();
     } catch (error) {

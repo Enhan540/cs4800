@@ -705,8 +705,8 @@ def create_app(database_override=None):
             "status": "available",
         }, None
 
-    def validate_availability(form):
-        day = form.get("day", "").strip()
+    def validate_availability(form, day=None):
+        day = (form.get("day", "") if day is None else day).strip()
         try:
             start_time = normalize_selector_time(form, "start")
             end_time = normalize_selector_time(form, "end")
@@ -4108,24 +4108,41 @@ def create_app(database_override=None):
         return_to, return_label = availability_return_context()
         editor_state = availability_editor_state()
         if request.method == "POST":
-            values, error = validate_availability(request.form)
+            # One window can be repeated on several days (a drag across the chart). Every day is
+            # checked before anything is saved, so a bad day never leaves a half-created set.
+            days = list(dict.fromkeys(day.strip() for day in request.form.getlist("day")))
+            if len(days) > len(DAY_ORDER):
+                values, error = None, "Please choose a valid day of the week."
+            else:
+                checked = [validate_availability(request.form, day) for day in days or [""]]
+                error = next((message for _values, message in checked if message), None)
+                values = checked[0][0] if not error else None
             if error:
                 if wants_json_response():
                     return jsonify({"error": error}), 400
                 flash(error, "error")
             else:
-                values.update({"user_id": user["_id"], "created_at": utc_now(), "updated_at": utc_now()})
-                result = db.availability.insert_one(values)
+                now = utc_now()
+                documents = [
+                    {**day_values, "user_id": user["_id"], "created_at": now, "updated_at": now}
+                    for day_values, _message in checked
+                ]
+                inserted = db.availability.insert_many(documents).inserted_ids
+                entries = [
+                    {
+                        "id": str(entry_id),
+                        "day": document["day"],
+                        "start_time": document["start_time"],
+                        "end_time": document["end_time"],
+                    }
+                    for entry_id, document in zip(inserted, documents)
+                ]
                 if wants_json_response():
-                    return jsonify({
-                        "entry": {
-                            "id": str(result.inserted_id),
-                            "day": values["day"],
-                            "start_time": values["start_time"],
-                            "end_time": values["end_time"],
-                        }
-                    })
-                flash("Availability window added.", "success")
+                    return jsonify({"entry": entries[0], "entries": entries})
+                flash(
+                    "Availability window added." if len(entries) == 1 else f"Availability window added on {len(entries)} days.",
+                    "success",
+                )
             return redirect(url_for(
                 "member_availability",
                 user_id=user_id,
