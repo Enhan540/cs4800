@@ -19,7 +19,7 @@
   </div>
   {% for warning in calendar_warnings %}<p class="result-notice" role="status">{{ warning }}</p>{% endfor %}
   {% if can_edit_availability %}
-    <p class="field-help" id="availability-chart-help">Click an empty time to add a weekly window, or select a window to view, edit, or delete it. With a day focused, use arrow keys to choose a time and Enter to add.</p>
+    <p class="field-help" id="availability-chart-help">Click an empty time to add a weekly window, or drag on the chart: down sets the time, sideways repeats it on other days. Select a window to view, edit, or delete it. With a day focused, use arrow keys to choose a time and Enter to add, then pick the days in the popup.</p>
   {% endif %}
   <div class="calendar-mask-legend" aria-label="Calendar layers">
     <span><i class="calendar-legend-swatch calendar-legend-baseline"></i>Set availability</span>
@@ -87,6 +87,12 @@
   </div>
   <form method="post" data-availability-window-form hidden><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="day"><input type="hidden" name="return_to" value="{{ return_to }}">
+    <fieldset class="availability-day-picker" data-availability-days>
+      <legend>Repeat on</legend>
+      <div class="availability-day-options">
+        {% for day in days %}<label class="availability-day-option"><input type="checkbox" name="day_choice" value="{{ day }}" aria-label="{{ day }}"><span aria-hidden="true">{{ day[:3] }}</span></label>{% endfor %}
+      </div>
+    </fieldset>
     <div class="availability-time-fields">
       <label class="unified-time-input"><span>Start time</span><span class="unified-time-control"><input name="start_time" type="text" inputmode="text" autocomplete="off" required data-unified-time></span></label>
       <label class="unified-time-input"><span>End time</span><span class="unified-time-control"><input name="end_time" type="text" inputmode="text" autocomplete="off" required data-unified-time></span></label>
