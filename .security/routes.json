@@ -718,6 +718,15 @@
     "login_guard": true
   },
   {
+    "endpoint": "terms",
+    "path": "/terms",
+    "methods": [
+      "GET"
+    ],
+    "access": "public",
+    "login_guard": false
+  },
+  {
     "endpoint": "update_account_email",
     "path": "/account/email",
     "methods": [

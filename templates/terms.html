@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}Terms of Service | Group Planner{% endblock %}
+{% block content %}
+<section class="card legal-page">
+<h1>Terms of Service</h1>
+<p class="muted small">Last updated {{ legal_updated }}</p>
+<p>These terms are the rules for using Group Planner. By creating an account or using the app you agree to them and to our <a href="{{ url_for('privacy') }}">Privacy Policy</a>. If you don't agree, please don't use Group Planner.</p>
+
+<h2>What Group Planner is</h2>
+<p>Group Planner helps groups find meeting times by combining weekly availability. It is a student software project run by an independent developer, not a company. It is free to use, it is still being built, and it may change, break, or be reset without notice.</p>
+
+<h2>Your account</h2>
+<ul>
+<li>Give accurate information and keep your sign-in details secret. You are responsible for what happens under your account.</li>
+<li>You must be at least 13 years old to use Group Planner.</li>
+<li>Tell us through the <a href="{{ url_for('feedback', type='bug', **{'from': 'terms'}) }}">feedback form</a> if you think someone else is using your account.</li>
+</ul>
+
+<h2>What you put in the app</h2>
+<p>You keep ownership of the names, schedules, plans and other content you add. You allow Group Planner to store it and show it to the people you share it with, as described in the Privacy Policy, so the app can work.</p>
+<p>If you add someone to a group who doesn't have an account, you confirm that you are comfortable sharing their schedule with that group, and you agree to use the profile only to help the group plan.</p>
+
+<h2>Using the app responsibly</h2>
+<p>Please don't:</p>
+<ul>
+<li>break the law, or use the app to harass, threaten, or spy on anyone;</li>
+<li>try to get into accounts, groups, or data that aren't yours, or probe or attack the service;</li>
+<li>overload the service, or use bots or scripts to create accounts or send requests in bulk;</li>
+<li>upload malicious code, or use the feedback form or other features to send spam or abuse;</li>
+<li>pretend to be another person.</li>
+</ul>
+<p>If you find a security problem, please tell us through the feedback form and give us a chance to fix it before sharing it.</p>
+
+<h2>Calendars and other services</h2>
+<p>Group Planner can connect to Google Calendar and to calendar feeds. Those services have their own terms, and you must have the right to connect the calendars you add. Group Planner only reads when you are busy, not what your events are, and you can disconnect at any time. Group Planner relies on other providers to run, and it may stop working if they do.</p>
+
+<h2>Plans and suggestions are only suggestions</h2>
+<p>Suggested times are calculated from the availability people enter and from connected calendars, and they can be incomplete or wrong. Please confirm important plans another way. Don't rely on Group Planner for anything where a missed or mistimed meeting could cause serious harm.</p>
+
+<h2>No warranty</h2>
+<p>Group Planner is provided "as is" and "as available", without promises that it will always work, be accurate, be secure, or keep your data. To the extent the law allows, the developer is not responsible for losses that come from using, or being unable to use, the app, including lost data or missed meetings, and any responsibility is limited to the smallest amount the law allows. Some places don't allow these limits, so they may not apply to you.</p>
+
+<h2>Ending your use</h2>
+<p>You can stop using Group Planner at any time, and you can delete your account from Account → Delete account. We may suspend or remove accounts or content that break these terms or put the service or other people at risk, and we may end the service altogether. We will try to give notice first when we reasonably can.</p>
+
+<h2>Changes to these terms</h2>
+<p>We may update these terms. When we do, we will change the date at the top, and for significant changes we will try to tell you in the app. If you keep using Group Planner after a change, you accept the new terms.</p>
+
+<h2>Contact</h2>
+<p>Questions about these terms? Use the <a href="{{ url_for('feedback', type='suggestion', **{'from': 'terms'}) }}">feedback form</a>. It goes straight to the developer, and you can leave an email if you'd like a reply.</p>
+</section>
+{% endblock %}

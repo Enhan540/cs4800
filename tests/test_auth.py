@@ -297,6 +297,15 @@ def test_privacy_policy_is_public(auth_app_and_db):
     assert b"free and busy times" in response.data
 
 
+def test_privacy_policy_has_google_verification_disclosures(auth_app_and_db):
+    app, _database = auth_app_and_db
+    page = app.test_client().get("/privacy").get_data(as_text=True)
+    assert "Limited Use requirements" in page
+    assert "https://developers.google.com/terms/api-services-user-data-policy" in page
+    assert "Deleting your account" in page and "can't be undone" in page
+    assert "Vercel Web Analytics" in page
+
+
 def test_google_callback_reuses_subject_and_does_not_duplicate_account(auth_app_and_db):
     app, database = auth_app_and_db
     configured_google_client(app)
