@@ -11,6 +11,7 @@
   </form>
   <div class="auth-divider"><span>or</span></div>
   <a class="button google-button" href="{{ url_for('google_auth') }}"><span class="google-mark" aria-hidden="true">G</span>Continue with Google</a>
+  <p class="auth-agreement small muted">By creating an account or continuing with Google, you agree to the <a href="{{ url_for('terms') }}">Terms of Service</a> and <a href="{{ url_for('privacy') }}">Privacy Policy</a>.</p>
   <p class="auth-switch">Already have an account? <a href="{{ url_for('login') }}">Log In</a></p>
 </div></section>
 {% endblock %}

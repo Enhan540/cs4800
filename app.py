@@ -1270,10 +1270,16 @@ def create_app(database_override=None):
             return redirect(url_for("dashboard"))
         return render_template("landing.html")
 
+    LEGAL_UPDATED = "November 30, 2026"
+
     @app.get("/privacy")
     def privacy():
         # The developer address is never shown; questions go through the feedback form.
-        return render_template("privacy.html")
+        return render_template("privacy.html", legal_updated=LEGAL_UPDATED)
+
+    @app.get("/terms")
+    def terms():
+        return render_template("terms.html", legal_updated=LEGAL_UPDATED)
 
     def safe_next_url(value):
         parsed = urlsplit(value or "")
@@ -1824,7 +1830,7 @@ def create_app(database_override=None):
     @app.before_request
     def enforce_legacy_password_setup():
         if (current_user.is_authenticated and legacy_password_setup_pending(current_user.document)
-                and request.endpoint not in {"account", "change_password", "logout", "static", "privacy"}):
+                and request.endpoint not in {"account", "change_password", "logout", "static", "privacy", "terms"}):
             return redirect(url_for("account"))
         return None
 
@@ -1835,7 +1841,7 @@ def create_app(database_override=None):
         username = str(getattr(current_user, "username", "") or "").strip()
         if username and not username_error(username):
             return None
-        allowed = {"complete_username", "logout", "static", "google_callback", "privacy"}
+        allowed = {"complete_username", "logout", "static", "google_callback", "privacy", "terms"}
         if request.endpoint not in allowed:
             return redirect(url_for("complete_username"))
         return None

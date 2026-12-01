@@ -1,11 +1,74 @@
 {% extends "base.html" %}
 {% block title %}Privacy Policy | Group Planner{% endblock %}
 {% block content %}
-<section class="card"><h1>Privacy Policy</h1><p>Group Planner helps groups find meeting times and manage invitations. This page explains the information the app uses.</p>
-<h2>Account information</h2><p>When you sign in with Google, Group Planner receives your Google account identifier, verified email address, and name. We use these to create and secure your account and show your identity in the app. Google sign-in does not grant calendar access.</p>
-<h2>Calendar information</h2><p>If you choose to connect Google Calendar, Group Planner lists calendars you can access and lets you choose which calendars contribute free and busy times. We store encrypted authorization credentials, selected calendar identifiers and names, and calculated busy time intervals for scheduling. We do not request event titles, descriptions, or guests, and do not change your calendars. Other group members see availability results, not your calendar names or event details.</p>
+<section class="card legal-page">
+<h1>Privacy Policy</h1>
+<p class="muted small">Last updated {{ legal_updated }}</p>
+<p>Group Planner helps groups find meeting times and manage invitations. It is a student software project run by an independent developer, not a company. This page explains what information the app uses, who can see it, and what you can do about it. Our <a href="{{ url_for('terms') }}">Terms of Service</a> describe the rules for using the app.</p>
+
+<h2>Account information</h2>
+<p>To create an account you choose a username and a password, and you may add an email address (it is optional). We store your username, your email if you gave one, and a one-way hash of your password. We never store your password itself.</p>
+<p>When you sign in with Google, Group Planner receives your Google account identifier, verified email address, and name. We use these to create and secure your account and show your identity in the app. Google sign-in does not grant calendar access.</p>
+<p>If you turn on an authenticator app in Account, we store the secret it needs in encrypted form, and one-use recovery codes only as hashes. When you sign in we keep a record of your session, identified by a random value that we store only as a hash, so we can sign you out when you ask or after a period of inactivity.</p>
+
+<h2>Groups, availability and plans</h2>
+<p>Group Planner stores the profile, group, availability, plan, invitation, notification, and RSVP information you provide. It uses this information to run the scheduling service and display it to the relevant group members. Group members can see each other's names, roles, weekly availability and RSVPs within a group. People outside a group cannot.</p>
+<p>A group owner or an admin with the right permission can add a person who doesn't have an account, using just a name, so the group can plan around them. The owner can see and edit that person's availability. If that person later creates an account, the owner can invite them to take over the profile, and nothing is merged without their agreement. Please only add someone if you are comfortable sharing their schedule with the group.</p>
+<p>Demo groups are sample groups with made-up members. They stop working after seven days, and they are removed along with the rest of your data if you delete your account.</p>
+
+<h2>Calendar information</h2>
+<p>If you choose to connect Google Calendar, Group Planner lists calendars you can access and lets you choose which calendars contribute free and busy times. We store encrypted authorization credentials, selected calendar identifiers and names, and calculated busy time intervals for scheduling. We do not request event titles, descriptions, or guests, and do not change your calendars. Other group members see availability results, not your calendar names or event details.</p>
 <p>If you add an iCal subscription, Group Planner receives the feed to calculate busy times. The feed may contain event titles and other details while we process it. We encrypt the subscription URL and store only normalized busy time intervals, not event details.</p>
-<h2>Other information</h2><p>Group Planner stores the profile, group, availability, plan, invitation, and RSVP information you provide. It uses this information to run the scheduling service and display it to the relevant group members.</p>
-<h2>Your choices</h2><p>You can disconnect Google sign-in when another sign-in method is available, and disconnect a connected calendar in Account settings. Disconnecting a calendar removes its stored connection and cached busy times. You can also revoke Group Planner's access in your Google Account permissions or reset an iCal secret address in its calendar provider.</p>
-<h2>Which link you came from</h2><p>Some links to Group Planner end in a short label, such as <code>?ref=discord</code>. If you sign up after arriving through one, that label is saved on your account so we can see which links brought people in. It is just a word chosen by whoever shared the link. It doesn't identify you and isn't shown anywhere.</p><h2>Feedback you send</h2><p>Bug reports and suggestions are emailed to the developer and kept for 180 days. They contain what you typed, the name of the page you came from (never its address), your username if you were signed in, any reply email you chose to give, and, for bug reports, your browser's name and version. No IP address is stored.</p><h2>Contact</h2><p>For privacy questions, use the <a href="{{ url_for('feedback', type='suggestion', **{'from': 'privacy'}) }}">feedback form</a>. It goes straight to the developer, and you can leave an email if you'd like a reply.</p></section>
+<p>Group Planner's use and transfer of information received from Google APIs follows the <a href="https://developers.google.com/terms/api-services-user-data-policy" rel="noopener">Google API Services User Data Policy</a>, including the Limited Use requirements. We use Google data only to sign you in and calculate your availability. We do not sell it, use it for advertising, or share it with anyone except as needed to run these features. We do not use it to train AI or machine-learning models, and no person reads your calendar information except where the law requires it or you ask us to look into a problem.</p>
+<p>If calendar access is limited to approved testers, you can ask for access from Account. That request stores the Google email address you give us, with a record that you agreed to share it, so the developer can add it. It is kept for 180 days.</p>
+
+<h2>Which link you came from</h2>
+<p>Some links to Group Planner end in a short label, such as <code>?ref=discord</code>. If you sign up after arriving through one, that label is saved on your account so we can see which links brought people in. It is just a word chosen by whoever shared the link. It doesn't identify you and isn't shown anywhere.</p>
+
+<h2>Feedback you send</h2>
+<p>Bug reports and suggestions are emailed to the developer and kept for 180 days. They contain what you typed, the name of the page you came from (never its address), your username if you were signed in, any reply email you chose to give, and, for bug reports, your browser's name and version. No IP address is stored.</p>
+
+<h2>Cookies and analytics</h2>
+<p>Group Planner uses only the cookies it needs to work: one that keeps you signed in, and security tokens that protect forms. It does not use advertising or tracking cookies, so there is no cookie banner.</p>
+<p>The home page and this page use Vercel Web Analytics to count visits. It doesn't use cookies and doesn't identify you; it records things like which page was viewed, the referring site, and your general country, browser and device type.</p>
+<p>To limit abuse we keep short-lived counters of recent requests, labeled with a one-way hash, and they expire automatically. Our hosting provider also keeps ordinary server logs that can include your IP address.</p>
+
+<h2>Who handles your information</h2>
+<p>We do not sell your information or use it for advertising. We rely on these services to run Group Planner, and they handle your information only for that purpose:</p>
+<ul>
+<li><strong>Vercel</strong> hosts the app and provides the analytics above.</li>
+<li><strong>MongoDB Atlas</strong> stores the app's data.</li>
+<li><strong>Resend</strong> sends the app's emails, such as feedback to the developer and, when it is available, verification and password-reset emails.</li>
+<li><strong>Google</strong> provides Google sign-in and, if you choose, Google Calendar.</li>
+</ul>
+<p>We may also disclose information if the law requires it.</p>
+
+<h2>How long we keep it</h2>
+<ul>
+<li>Your account and its data stay until you delete your account.</li>
+<li>Disconnecting a calendar removes its stored connection and cached busy times.</li>
+<li>Feedback and calendar-access requests are removed after 180 days.</li>
+<li>Demo groups expire after seven days.</li>
+<li>Copies in our database provider's backups can take a short while to age out after something is deleted.</li>
+</ul>
+<p>Because this is a student project, we may also reset or remove data while the app is being developed. We will try to say so first.</p>
+
+<h2>Your choices</h2>
+<p>You can disconnect Google sign-in when another sign-in method is available, and disconnect a connected calendar in Account settings. Disconnecting a calendar removes its stored connection and cached busy times. You can also revoke Group Planner's access in your Google Account permissions or reset an iCal secret address in its calendar provider. You can change your email, password and authenticator settings in Account, and edit or delete your availability at any time.</p>
+
+<h2>Deleting your account</h2>
+<p>You can delete your account at any time from Account → Delete account. This permanently removes your account, your availability, your connected calendars and their stored credentials, and your place in every group. Groups you own are deleted too; if other people belong to one, you'll be asked to delete it first. Deletion can't be undone. Feedback you sent before deleting is kept until its 180 days run out, as described above.</p>
+
+<h2>Security</h2>
+<p>We protect your information with measures such as hashed passwords, encrypted calendar credentials and authenticator secrets, HTTPS, and checks that every request is allowed to see what it asks for. No system is perfectly secure, so please use a strong, unique password and consider turning on the authenticator option.</p>
+
+<h2>Children</h2>
+<p>Group Planner is not meant for children under 13, and we don't knowingly collect their information. If you believe a child has created an account, tell us using the feedback form and we will remove it.</p>
+
+<h2>Changes to this policy</h2>
+<p>If we change this policy we will update the date at the top. For significant changes we will try to give notice in the app.</p>
+
+<h2>Contact</h2>
+<p>For privacy questions, use the <a href="{{ url_for('feedback', type='suggestion', **{'from': 'privacy'}) }}">feedback form</a>. It goes straight to the developer, and you can leave an email if you'd like a reply.</p>
+</section>
 {% endblock %}

@@ -775,3 +775,9 @@ tr:last-child td { border-bottom: 0; }
 .feedback-trap { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
 .feedback-type { border: 0; margin: 0; padding: 0; display: grid; gap: .35rem; }
 .feedback-card textarea { width: 100%; }
+
+.auth-agreement { margin: 1rem 0 0; text-align: center; }
+.legal-page { max-width: 46rem; margin-inline: auto; }
+.legal-page h2 { margin-top: 1.75rem; font-size: 1.1rem; }
+.legal-page ul { margin: .5rem 0 1rem; padding-left: 1.25rem; }
+.legal-page li { margin-bottom: .35rem; }
