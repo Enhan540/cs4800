@@ -1547,6 +1547,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     message.textContent = diagnostic?.reason === "duration_unmet"
       ? `No full-duration time meets these requirements. Showing shorter options; the best is ${diagnostic.best_shorter_minutes} minutes with ${diagnostic.shorter_attendance}/${diagnostic.total_members} available.`
+      : planForm.elements.plan_id ? "Pick a time to save your changes and schedule the plan in one step."
       : (planForm.elements.title?.value.trim() ? "Pick a time to create and schedule the plan in one step." : "Name your plan above, then pick a time to schedule it in one step.");
     results.slice(0, 5).forEach((result, index) => {
       const card = document.createElement("article"); card.className = "preview-result";
@@ -1554,8 +1555,9 @@ document.addEventListener("DOMContentLoaded", () => {
       const time = document.createElement("span"); time.textContent = `${formatTime(Number(result.start.slice(0, 2)) * 60 + Number(result.start.slice(3))) } – ${formatTime(Number(result.end.slice(0, 2)) * 60 + Number(result.end.slice(3)))}`;
       const attendance = document.createElement("span"); attendance.textContent = `${result.attendance}/${result.group_size} available`;
       const explanation = document.createElement("span");
+      const windowNote = result.window_minutes > result.available_duration_minutes ? `Open for ${result.window_minutes} min` : "";
       const unavailable = result.group_size - result.attendance;
-      explanation.textContent = unavailable ? `${unavailable} unavailable` : "Everyone available";
+      explanation.textContent = [unavailable ? `${unavailable} unavailable` : "Everyone available", windowNote].filter(Boolean).join(" · ");
       const badge = document.createElement("span"); badge.className = result.exact_match ? "preview-badge" : "preview-badge alternative"; badge.textContent = index === 0 ? (result.exact_match ? "Best Match" : "Best shorter option") : result.exact_match ? "Exact match" : `Shorter option · ${result.available_duration_minutes} min`;
       const choose = document.createElement("button"); choose.type = "button"; choose.className = result.exact_match ? "button preview-choose" : "button secondary preview-choose";
       choose.textContent = result.exact_match ? "Schedule this time" : "Schedule this shorter time";
@@ -1587,7 +1589,8 @@ document.addEventListener("DOMContentLoaded", () => {
       if (data.calendar_warnings?.length) message.textContent += " " + data.calendar_warnings.join(" ");
     } catch (_error) { if (thisRequest === requestNumber) { resultsContainer.replaceChildren(); message.textContent = "Preview is temporarily unavailable. You can still save the plan."; } }
   };
-  planForm.elements.title?.addEventListener("input", () => { if (resultsContainer.children.length && /^(Pick a time|Name your plan)/.test(message.textContent)) message.textContent = planForm.elements.title.value.trim() ? "Pick a time to create and schedule the plan in one step." : "Name your plan above, then pick a time to schedule it in one step."; });
+  planForm.elements.sort?.addEventListener("change", requestPreview);
+  planForm.elements.title?.addEventListener("input", () => { if (!planForm.elements.plan_id &&resultsContainer.children.length && /^(Pick a time|Name your plan)/.test(message.textContent)) message.textContent = planForm.elements.title.value.trim() ? "Pick a time to create and schedule the plan in one step." : "Name your plan above, then pick a time to schedule it in one step."; });
   watchedNames.forEach((name) => { const field = planForm.elements[name]; if (field) field.addEventListener("input", () => { planForm.querySelectorAll("[data-pick]").forEach((hidden) => { hidden.value = ""; }); window.clearTimeout(timer); timer = window.setTimeout(requestPreview, 400); }); });
   requestPreview();
 });

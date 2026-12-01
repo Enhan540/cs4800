@@ -11,7 +11,7 @@
     <div class="form-grid"><label for="earliest_time">Earliest allowed time <span class="optional">optional</span><input id="earliest_time" name="earliest_time" type="time" value="{{ form.get('earliest_time', '') if form else '' }}"></label><label for="latest_time">Latest allowed time <span class="optional">optional</span><input id="latest_time" name="latest_time" type="time" value="{{ form.get('latest_time', '') if form else '' }}"></label></div>
     <p class="muted small">The finder checks start times in 30-minute increments and preserves the exact requested duration. If no full-duration match exists, it may show clearly labeled shorter alternatives.</p>
     </div>
-    <section class="schedule-preview" data-schedule-preview aria-live="polite"><h2>Best Times</h2><p class="muted" data-preview-message>Complete the scheduling fields to preview matching times.</p><div class="preview-results" data-preview-results></div></section>
+    <section class="schedule-preview" data-schedule-preview aria-live="polite"><h2>Best Times</h2><label class="preview-sort" for="preview_sort">Optimize for<select id="preview_sort" name="sort"><option value="people">Most people</option><option value="longest">Longest open window</option><option value="soonest">Soonest</option></select></label><p class="muted" data-preview-message>Complete the scheduling fields to preview matching times.</p><div class="preview-results" data-preview-results></div></section>
     <div class="button-row plan-form-actions"><button class="button secondary" type="submit">Save plan and choose a time later</button><a class="button secondary" href="{{ url_for('group_detail', group_id=group._id) }}">Cancel</a></div>
   </form></section>
 </section>

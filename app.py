@@ -854,7 +854,7 @@ def create_app(database_override=None):
             add_error("latest_time", "Latest allowed time must be later than earliest allowed time.")
         return values, errors, field_errors
 
-    def calculate_matches(group, values, exclude_plan_id=None):
+    def calculate_matches(group, values, exclude_plan_id=None, sort="people"):
         member_ids = plan_member_ids(values, group)
         values["_calendar_warnings"] = ensure_group_calendars_fresh(
             group, "scheduling", values["start_date"], values["end_date"], member_ids=member_ids
@@ -935,6 +935,7 @@ def create_app(database_override=None):
             max_results=10,
             busy_intervals_by_member=busy_intervals_by_member,
             timezone_name=app.config["APP_TIMEZONE"],
+            sort=sort,
         )
         matches = find_matching_times(**search)
         diagnostic = None
@@ -4542,6 +4543,17 @@ def create_app(database_override=None):
         return_to, _return_label = availability_return_context()
         return redirect(url_for("member_availability", user_id=entry["user_id"], return_to=return_to))
 
+    PREVIEW_SORTS = ("people", "longest", "soonest")
+
+    def default_plan_form(group_size):
+        """Starting values so Create plan shows suggested times before anything is typed."""
+        today = date.today()
+        return {
+            "title": "", "start_date": today.isoformat(),
+            "end_date": (today + timedelta(days=13)).isoformat(),
+            "duration_minutes": "60", "minimum_attendance": str(max(1, (group_size + 1) // 2)),
+        }
+
     def prefill_from_best_time(args, group_size):
         """Starting values for the create-plan form from a chosen best-availability block."""
         try:
@@ -4609,7 +4621,8 @@ def create_app(database_override=None):
                 flash("Plan created. The best available times are ready to review." if matches
                       else "Plan created. No times meet the current requirements yet.", "success")
             return redirect(url_for("plan_detail", plan_id=result.inserted_id))
-        return render_template("plan_create.html", group=group, form=prefill_from_best_time(request.args, group_size))
+        form = prefill_from_best_time(request.args, group_size) or default_plan_form(group_size)
+        return render_template("plan_create.html", group=group, form=form)
 
     @app.post("/groups/<group_id>/schedule-preview")
     @login_required
@@ -4632,8 +4645,10 @@ def create_app(database_override=None):
             return jsonify({"success": False, "errors": errors, "field_errors": field_errors, "results": []}), 400
         try:
             values["invited_member_ids"] = list(member_ids)
+            sort = request.form.get("sort", "people")
             matches = calculate_matches(
-                group, values, exclude_plan_id=preview_plan["_id"] if preview_plan else None
+                group, values, exclude_plan_id=preview_plan["_id"] if preview_plan else None,
+                sort=sort if sort in PREVIEW_SORTS else "people",
             )
         except ValueError as exc:
             return jsonify({"success": False, "errors": [str(exc)], "results": []}), 400
@@ -4647,6 +4662,7 @@ def create_app(database_override=None):
                 "group_size": match["total_members"],
                 "exact_match": match["is_exact"],
                 "available_duration_minutes": match["available_duration_minutes"],
+                "window_minutes": match.get("window_minutes", match["available_duration_minutes"]),
             }
             for match in matches
         ]
@@ -4736,6 +4752,20 @@ def create_app(database_override=None):
                 update["$unset"] = {"match_type": "", "matches_generated_at": "", "match_diagnostic": ""}
                 update["$unset"].update(clear_scheduled_fields())
             db.plans.update_one({"_id": plan["_id"]}, update)
+            picked = (request.form.get("pick_date", ""), request.form.get("pick_start", ""), request.form.get("pick_end", ""))
+            if all(picked):
+                saved = db.plans.find_one({"_id": plan["_id"]})
+                try:
+                    refresh_plan_matches(saved, group)
+                except ValueError as exc:
+                    flash(str(exc), "error")
+                    return redirect(url_for("plan_detail", plan_id=plan["_id"]))
+                index = next((i for i, item in enumerate(saved.get("matches", []))
+                              if (item.get("date"), item.get("start_time"), item.get("end_time")) == picked), None)
+                if index is not None:
+                    return perform_schedule(db, saved, group, str(index), request.form.get("pick_shorter_ok") == "yes")
+                flash("Plan saved, but that time is no longer available. Review the updated options.", "error")
+                return redirect(url_for("plan_detail", plan_id=plan["_id"]))
             if constraints_changed:
                 flash("Plan updated. Scheduling requirements changed, so select a new time.", "success")
             else:
