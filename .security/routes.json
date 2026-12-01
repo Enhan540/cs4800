@@ -92,6 +92,15 @@
     "login_guard": true
   },
   {
+    "endpoint": "confirm_join_group_link",
+    "path": "/join/<token>",
+    "methods": [
+      "POST"
+    ],
+    "access": "authenticated",
+    "login_guard": true
+  },
+  {
     "endpoint": "connect_ical_calendar",
     "path": "/account/calendars/ical",
     "methods": [
@@ -114,6 +123,15 @@
     "path": "/groups/create",
     "methods": [
       "GET",
+      "POST"
+    ],
+    "access": "authenticated",
+    "login_guard": true
+  },
+  {
+    "endpoint": "create_group_join_link",
+    "path": "/groups/<group_id>/join-link",
+    "methods": [
       "POST"
     ],
     "access": "authenticated",
@@ -415,6 +433,15 @@
     "login_guard": true
   },
   {
+    "endpoint": "join_group_link",
+    "path": "/join/<token>",
+    "methods": [
+      "GET"
+    ],
+    "access": "public",
+    "login_guard": false
+  },
+  {
     "endpoint": "login",
     "path": "/login",
     "methods": [
@@ -648,6 +675,15 @@
   {
     "endpoint": "retract_group_invitation",
     "path": "/groups/<group_id>/invitations/<invitation_id>/retract",
+    "methods": [
+      "POST"
+    ],
+    "access": "authenticated",
+    "login_guard": true
+  },
+  {
+    "endpoint": "revoke_group_join_link",
+    "path": "/groups/<group_id>/join-link/revoke",
     "methods": [
       "POST"
     ],

@@ -183,6 +183,10 @@ def init_security(app, database):
                 throttle(f"auth-ip:{client_address(app)}", 120, 900)
                 identity = request.form.get("username") or request.form.get("email") or ""
                 throttle(f"auth-identity:{request.endpoint}:{identity.strip().casefold()}", 20, 900)
+            if request.endpoint in {"join_group_link", "confirm_join_group_link"}:
+                throttle(f"join-ip:{client_address(app)}", 60, 900)
+            if current_user.is_authenticated and request.method == "POST" and request.endpoint in {"create_group_join_link", "revoke_group_join_link"}:
+                throttle(f"join-link-change:{current_user.id}", 30, 900)
             if request.method == "POST" and request.endpoint == "feedback":
                 throttle(f"feedback-ip:{client_address(app)}", 5, 3600)
                 if current_user.is_authenticated:

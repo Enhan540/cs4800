@@ -341,6 +341,22 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   });
 
+  document.querySelectorAll("[data-copy-target]").forEach((button) => {
+    button.addEventListener("click", async () => {
+      const field = document.querySelector(button.dataset.copyTarget);
+      if (!field) return;
+      const label = button.textContent;
+      try {
+        await navigator.clipboard.writeText(field.value);
+      } catch (error) {
+        field.select();
+        document.execCommand("copy");
+      }
+      button.textContent = "Copied";
+      setTimeout(() => { button.textContent = label; }, 1800);
+    });
+  });
+
   document.querySelectorAll("[data-dialog-open]").forEach((button) => {
     button.addEventListener("click", () => {
       const target = document.getElementById(button.dataset.dialogOpen);

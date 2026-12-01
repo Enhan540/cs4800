@@ -14,7 +14,7 @@ OBJECT_ROUTES = [row for row in PROTECTED if "<" in row["path"]]
 
 
 def path_for(row, ids):
-    mapping = {"group_id": "group", "plan_id": "plan", "user_id": "owner", "connection_id": "connection", "notification_id": "notification", "invitation_id": "invite", "availability_id": "window"}
+    mapping = {"group_id": "group", "plan_id": "plan", "user_id": "owner", "connection_id": "connection", "notification_id": "notification", "invitation_id": "invite", "availability_id": "window", "token": "outsider"}
     return re.sub(r"<([^>]+)>", lambda match: str(ids[mapping[match[1]]]), row["path"])
 
 
