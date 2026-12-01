@@ -1557,7 +1557,16 @@ document.addEventListener("DOMContentLoaded", () => {
       const unavailable = result.group_size - result.attendance;
       explanation.textContent = unavailable ? `${unavailable} unavailable` : "Everyone available";
       const badge = document.createElement("span"); badge.className = result.exact_match ? "preview-badge" : "preview-badge alternative"; badge.textContent = index === 0 ? (result.exact_match ? "Best Match" : "Best shorter option") : result.exact_match ? "Exact match" : `Shorter option · ${result.available_duration_minutes} min`;
-      card.append(title, time, attendance, explanation, badge); resultsContainer.append(card);
+      const choose = document.createElement("button"); choose.type = "button"; choose.className = "button secondary preview-choose";
+      choose.textContent = result.exact_match ? "Schedule this time" : "Schedule this shorter time";
+      choose.addEventListener("click", () => {
+        if (!planForm.reportValidity()) return;
+        const pick = (name) => planForm.querySelector(`[data-pick="${name}"]`);
+        pick("date").value = result.date; pick("start").value = result.start; pick("end").value = result.end;
+        pick("shorter").value = result.exact_match ? "" : "yes";
+        planForm.submit();
+      });
+      card.append(title, time, attendance, explanation, badge, choose); resultsContainer.append(card);
     });
   };
   const requestPreview = async () => {
@@ -1578,6 +1587,6 @@ document.addEventListener("DOMContentLoaded", () => {
       if (data.calendar_warnings?.length) message.textContent += " " + data.calendar_warnings.join(" ");
     } catch (_error) { if (thisRequest === requestNumber) { resultsContainer.replaceChildren(); message.textContent = "Preview is temporarily unavailable. You can still save the plan."; } }
   };
-  watchedNames.forEach((name) => { const field = planForm.elements[name]; if (field) field.addEventListener("input", () => { window.clearTimeout(timer); timer = window.setTimeout(requestPreview, 400); }); });
+  watchedNames.forEach((name) => { const field = planForm.elements[name]; if (field) field.addEventListener("input", () => { planForm.querySelectorAll("[data-pick]").forEach((hidden) => { hidden.value = ""; }); window.clearTimeout(timer); timer = window.setTimeout(requestPreview, 400); }); });
   requestPreview();
 });

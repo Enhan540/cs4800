@@ -3611,6 +3611,8 @@ def create_app(database_override=None):
             upcoming_plan_count=len(scheduled_plans),
             can_manage_group=group_is_owner(group),
             can_invite=not group.get("is_demo") and (group_is_owner(group) or has_group_permission(group, "manage_members")),
+            can_plan_from_best=has_group_permission(group, "manage_plans"),
+            today_date=date.today(),
             pending_invitees=pending_invitees,
             join_link=current_join_link(db, group) if not group.get("is_demo") and (group_is_owner(group) or has_group_permission(group, "manage_members")) else None,
             join_link_expiry_days=JOIN_LINK_EXPIRY_DAYS,
@@ -4534,6 +4536,32 @@ def create_app(database_override=None):
         return_to, _return_label = availability_return_context()
         return redirect(url_for("member_availability", user_id=entry["user_id"], return_to=return_to))
 
+    def prefill_from_best_time(args, group_size):
+        """Starting values for the create-plan form from a chosen best-availability block."""
+        try:
+            day = parse_date(args.get("date", ""))
+            start = normalize_time_text(args.get("start", ""))
+            end = normalize_time_text(args.get("end", ""))
+            start_minutes, end_minutes = parse_time(start), parse_time(end)
+        except (TypeError, ValueError):
+            return None
+        if end_minutes <= start_minutes:
+            return None
+        try:
+            attending = int(args.get("attending", "1"))
+        except ValueError:
+            attending = 1
+        length = end_minutes - start_minutes
+        return {
+            "title": "",
+            "start_date": day.isoformat(),
+            "end_date": day.isoformat(),
+            "earliest_time": start,
+            "latest_time": end,
+            "duration_minutes": str(min(length, 120)),
+            "minimum_attendance": str(max(1, min(attending, group_size))),
+        }
+
     @app.route("/groups/<group_id>/plans/create", methods=["GET", "POST"])
     @login_required
     def create_plan(group_id):
@@ -4563,10 +4591,19 @@ def create_app(database_override=None):
                 app.logger.warning("Unable to generate initial matches: %s", exc)
                 flash(str(exc), "error")
             else:
+                picked = (request.form.get("pick_date", ""), request.form.get("pick_start", ""), request.form.get("pick_end", ""))
+                if all(picked):
+                    plan = db.plans.find_one({"_id": result.inserted_id})
+                    index = next((i for i, item in enumerate(plan.get("matches", []))
+                                  if (item.get("date"), item.get("start_time"), item.get("end_time")) == picked), None)
+                    if index is not None:
+                        return perform_schedule(db, plan, group, str(index), request.form.get("pick_shorter_ok") == "yes")
+                    flash("Plan created, but that time is no longer available. Review the updated options.", "error")
+                    return redirect(url_for("plan_detail", plan_id=result.inserted_id))
                 flash("Plan created. The best available times are ready to review." if matches
                       else "Plan created. No times meet the current requirements yet.", "success")
             return redirect(url_for("plan_detail", plan_id=result.inserted_id))
-        return render_template("plan_create.html", group=group)
+        return render_template("plan_create.html", group=group, form=prefill_from_best_time(request.args, group_size))
 
     @app.post("/groups/<group_id>/schedule-preview")
     @login_required
@@ -4701,15 +4738,8 @@ def create_app(database_override=None):
 
         return render_template("plan_edit.html", plan=plan, group=group, form=plan)
 
-    @app.post("/plans/<plan_id>/schedule")
-    @login_required
-    def schedule_plan(plan_id):
-        db = require_database()
-        plan = get_plan(plan_id)
-        group = db.groups.find_one({"_id": plan["group_id"]})
-        if not group:
-            abort(404)
-        require_group_permission(group, "manage_plans")
+    def perform_schedule(db, plan, group, match_index_text, confirm_shorter):
+        """Confirm one of the plan's matches as its time; the caller has checked manage_plans."""
         try:
             ensure_group_calendars_fresh(
                 group, "scheduling", plan["start_date"], plan["end_date"],
@@ -4719,7 +4749,7 @@ def create_app(database_override=None):
             flash(str(exc), "error")
             return redirect(url_for("plan_detail", plan_id=plan["_id"]))
         try:
-            match_index = int(request.form.get("match_index", ""))
+            match_index = int(match_index_text)
             if match_index < 0:
                 raise IndexError
             match = plan.get("matches", [])[match_index]
@@ -4747,7 +4777,7 @@ def create_app(database_override=None):
             match = current
 
         is_exact = match.get("is_exact", True)
-        if not is_exact and request.form.get("confirm_shorter") != "yes":
+        if not is_exact and not confirm_shorter:
             flash("Confirm the shorter duration before scheduling this option.", "error")
             return redirect(url_for("plan_detail", plan_id=plan["_id"]))
 
@@ -4804,6 +4834,17 @@ def create_app(database_override=None):
         end_text = scheduled_end.strftime("%I:%M %p").lstrip("0")
         flash(f"Plan scheduled for {date_text}, {start_text} - {end_text}.", "success")
         return redirect(url_for("plan_detail", plan_id=plan["_id"]))
+
+    @app.post("/plans/<plan_id>/schedule")
+    @login_required
+    def schedule_plan(plan_id):
+        db = require_database()
+        plan = get_plan(plan_id)
+        group = db.groups.find_one({"_id": plan["group_id"]})
+        if not group:
+            abort(404)
+        require_group_permission(group, "manage_plans")
+        return perform_schedule(db, plan, group, request.form.get("match_index", ""), request.form.get("confirm_shorter") == "yes")
 
     @app.post("/plans/<plan_id>/invite")
     @login_required
