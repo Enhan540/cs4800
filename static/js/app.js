@@ -1547,7 +1547,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     message.textContent = diagnostic?.reason === "duration_unmet"
       ? `No full-duration time meets these requirements. Showing shorter options; the best is ${diagnostic.best_shorter_minutes} minutes with ${diagnostic.shorter_attendance}/${diagnostic.total_members} available.`
-      : "Preview only — save the plan before scheduling a time.";
+      : (planForm.elements.title?.value.trim() ? "Pick a time to create and schedule the plan in one step." : "Name your plan above, then pick a time to schedule it in one step.");
     results.slice(0, 5).forEach((result, index) => {
       const card = document.createElement("article"); card.className = "preview-result";
       const title = document.createElement("strong"); title.textContent = `${result.day}, ${result.date}`;
@@ -1557,7 +1557,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const unavailable = result.group_size - result.attendance;
       explanation.textContent = unavailable ? `${unavailable} unavailable` : "Everyone available";
       const badge = document.createElement("span"); badge.className = result.exact_match ? "preview-badge" : "preview-badge alternative"; badge.textContent = index === 0 ? (result.exact_match ? "Best Match" : "Best shorter option") : result.exact_match ? "Exact match" : `Shorter option · ${result.available_duration_minutes} min`;
-      const choose = document.createElement("button"); choose.type = "button"; choose.className = "button secondary preview-choose";
+      const choose = document.createElement("button"); choose.type = "button"; choose.className = result.exact_match ? "button preview-choose" : "button secondary preview-choose";
       choose.textContent = result.exact_match ? "Schedule this time" : "Schedule this shorter time";
       choose.addEventListener("click", () => {
         if (!planForm.reportValidity()) return;
@@ -1587,6 +1587,7 @@ document.addEventListener("DOMContentLoaded", () => {
       if (data.calendar_warnings?.length) message.textContent += " " + data.calendar_warnings.join(" ");
     } catch (_error) { if (thisRequest === requestNumber) { resultsContainer.replaceChildren(); message.textContent = "Preview is temporarily unavailable. You can still save the plan."; } }
   };
+  planForm.elements.title?.addEventListener("input", () => { if (resultsContainer.children.length && /^(Pick a time|Name your plan)/.test(message.textContent)) message.textContent = planForm.elements.title.value.trim() ? "Pick a time to create and schedule the plan in one step." : "Name your plan above, then pick a time to schedule it in one step."; });
   watchedNames.forEach((name) => { const field = planForm.elements[name]; if (field) field.addEventListener("input", () => { planForm.querySelectorAll("[data-pick]").forEach((hidden) => { hidden.value = ""; }); window.clearTimeout(timer); timer = window.setTimeout(requestPreview, 400); }); });
   requestPreview();
 });
