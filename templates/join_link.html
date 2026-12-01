@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Join a group | Group Planner{% endblock %}
+{% block content %}
+<section class="auth-shell"><div class="card auth-card join-card">
+{% if state == "ready" %}
+  <p class="eyebrow">You're invited</p>
+  <h1>Join {{ group_name }}</h1>
+  <p class="muted auth-intro">Group Planner combines everyone's weekly availability to find times that work. Joining adds you as a member of this group.</p>
+  {% if current_user.is_authenticated %}
+  <form method="post" action="{{ url_for('confirm_join_group_link', token=token) }}" class="auth-form"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <p class="small muted">You're signed in as <strong>{{ current_user.username }}</strong>. Members of the group will see your name and your availability.</p>
+    <button class="button auth-submit" type="submit">Join {{ group_name }}</button>
+  </form>
+  <p class="auth-switch"><a href="{{ url_for('dashboard') }}">Not now</a></p>
+  {% else %}
+  <div class="auth-form">
+    <a class="button auth-submit" href="{{ url_for('register') }}">Create an account</a>
+    <a class="button secondary auth-submit" href="{{ url_for('login') }}">I already have an account</a>
+  </div>
+  <p class="auth-switch small muted">After you sign in, you'll come back here to confirm.</p>
+  {% endif %}
+{% else %}
+  <p class="eyebrow">Invite link</p>
+  <h1>This link doesn't work</h1>
+  <p class="muted auth-intro">It may have expired, been turned off, or reached its limit. Ask the person who sent it for a new link.</p>
+  <p class="auth-switch"><a href="{{ url_for('index') }}">Go to Group Planner</a></p>
+{% endif %}
+</div></section>
+{% endblock %}

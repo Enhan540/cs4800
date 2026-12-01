@@ -34,6 +34,8 @@ OPERATIONS = [
     Operation("search_group_invitation_accounts", "manage_members", "GET"),
     Operation("invite_group_account", "manage_members"),
     Operation("retract_group_invitation", "manage_members"),
+    Operation("create_group_join_link", "manage_members"),
+    Operation("revoke_group_join_link", "manage_members"),
     Operation("update_group_member_role", None),
     Operation("remove_group_member", "manage_members"),
     Operation("delete_group", None),
@@ -123,6 +125,10 @@ def assert_authorized_effect(db, ids, actor, operation, response, legacy):
     elif endpoint == "invite_group_account":
         assert db.group_invites.find_one({"invited_user_id": ids["outsider"], "group_id": ids["group"], "status": "pending"})
         assert ids["outsider"] not in group["account_ids"]
+    elif endpoint == "create_group_join_link":
+        link = db.group_join_links.find_one({"group_id": ids["group"], "status": "active"})
+        assert link and link["created_by_account_id"] == ids[actor] and ids["outsider"] not in group["account_ids"]
+    elif endpoint == "revoke_group_join_link":assert db.group_join_links.count_documents({"group_id": ids["group"], "status": "active"}) == 0
     elif endpoint == "retract_group_invitation":assert db.group_invites.find_one({"_id": ids["invite"]})["status"] == "revoked"
     elif endpoint == "update_group_member_role":
         assert group["account_roles"][str(ids["member"])] == "admin"

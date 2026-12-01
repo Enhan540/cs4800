@@ -61,6 +61,8 @@ ADMIN_PERMISSIONS = {
     "manage_plans",
 }
 MANAGED_MEMBER_LIMIT = 30
+JOIN_LINK_EXPIRY_DAYS = (1, 7, 30)
+JOIN_LINK_USE_CHOICES = (1, 5, 10, 25, 50, 100)
 MANAGED_NAME_MAX = 60
 DEMO_GROUP_LIFETIME = timedelta(days=7)
 DEMO_GROUP_NAME = "Demo group"
@@ -263,6 +265,13 @@ def create_app(database_override=None):
             )
             database.notifications.create_index(
                 [("recipient_user_id", ASCENDING), ("status", ASCENDING), ("created_at", DESCENDING)]
+            )
+            database.group_join_links.create_index("token_hash", unique=True)
+            database.group_join_links.create_index(
+                [("group_id", ASCENDING)],
+                unique=True,
+                partialFilterExpression={"status": "active"},
+                name="one_active_join_link_per_group",
             )
         except PyMongoError:
             if app.config["SECURITY_PRODUCTION"]:
@@ -2515,6 +2524,7 @@ def create_app(database_override=None):
             db.plans.delete_many({"group_id": group["_id"]})
             db.notifications.delete_many({"group_id": group["_id"]})
             db.group_invites.delete_many({"group_id": group["_id"]})
+            db.group_join_links.delete_many({"group_id": group["_id"]})
             db.availability.delete_many({"user_id": {"$in": managed_ids}})
             db.users.delete_many({"_id": {"$in": managed_ids}, "is_managed": True})
             db.groups.delete_one({"_id": group["_id"], "owner_account_id": account_id})
@@ -2535,6 +2545,10 @@ def create_app(database_override=None):
             {"$or": [{"invited_user_id": account_id}, {"invited_by_user_id": account_id}]}, {"_id": 1})]
         db.notifications.delete_many({"$or": [{"recipient_user_id": account_id}, {"invite_id": {"$in": invite_ids}}]})
         db.group_invites.delete_many({"_id": {"$in": invite_ids}})
+        db.group_join_links.update_many(
+            {"created_by_account_id": account_id, "status": "active"},
+            {"$set": {"status": "revoked", "revoked_at": utc_now()}},
+        )
         db.availability.delete_many({"user_id": {"$in": profile_ids}})
         db.users.delete_many({"_id": {"$in": profile_ids}})
         db.calendar_connections.delete_many({"account_id": account_id})
@@ -3015,6 +3029,9 @@ def create_app(database_override=None):
     @app.get("/dashboard")
     @login_required
     def dashboard():
+        waiting_link = session.pop("pending_join", None)
+        if waiting_link:
+            return redirect(url_for("join_group_link", token=waiting_link))
         groups = []
         upcoming_plans = []
         pending_invitations = []
@@ -3595,6 +3612,9 @@ def create_app(database_override=None):
             can_manage_group=group_is_owner(group),
             can_invite=not group.get("is_demo") and (group_is_owner(group) or has_group_permission(group, "manage_members")),
             pending_invitees=pending_invitees,
+            join_link=current_join_link(db, group) if not group.get("is_demo") and (group_is_owner(group) or has_group_permission(group, "manage_members")) else None,
+            join_link_expiry_days=JOIN_LINK_EXPIRY_DAYS,
+            join_link_use_choices=JOIN_LINK_USE_CHOICES,
             can_assign_roles=group_is_owner(group) and not group.get("is_demo"),
             can_add_managed=not group.get("is_demo") and has_group_permission(group, "manage_members"),
             managed_member_limit=MANAGED_MEMBER_LIMIT,
@@ -3880,6 +3900,161 @@ def create_app(database_override=None):
             flash("Invitation retracted.", "success")
         else:
             flash("That invitation is no longer pending.", "error")
+        return redirect(url_for("group_detail", group_id=group["_id"]))
+
+    def join_link_hash(token):
+        return hashlib.sha256(str(token).encode()).hexdigest()
+
+    def join_link_url(token):
+        base = (app.config.get("APP_BASE_URL") or "").rstrip("/")
+        if base:
+            return f"{base}{url_for('join_group_link', token=token)}"
+        return url_for("join_group_link", token=token, _external=True)
+
+    def aware(value):
+        if value is not None and value.tzinfo is None:
+            return value.replace(tzinfo=timezone.utc)
+        return value
+
+    def join_link_usable(link):
+        expires_at = aware(link.get("expires_at"))
+        return bool(
+            link.get("status") == "active"
+            and expires_at and expires_at > utc_now()
+            and link.get("uses", 0) < link.get("max_uses", 0)
+        )
+
+    def current_join_link(db, group):
+        link = db.group_join_links.find_one({"group_id": group["_id"], "status": "active"})
+        if not link:
+            return None
+        try:
+            token = decrypt_calendar_secret(link["token_encrypted"])
+        except (ValueError, KeyError):
+            return None
+        return {
+            "url": join_link_url(token),
+            "expires_at": aware(link["expires_at"]),
+            "uses": link.get("uses", 0),
+            "max_uses": link.get("max_uses", 0),
+            "usable": join_link_usable(link),
+        }
+
+    def lookup_join_link(db, token):
+        """The link and its group when the link can still be used; otherwise nothing."""
+        link = db.group_join_links.find_one({"token_hash": join_link_hash(token)})
+        if not link or not join_link_usable(link):
+            return None, None
+        group = db.groups.find_one({"_id": link["group_id"]})
+        if not group or group.get("is_demo"):
+            return None, None
+        return link, group
+
+    def join_link_invalid_page():
+        session.pop("pending_join", None)
+        return render_template("join_link.html", state="invalid"), 404
+
+    @app.post("/groups/<group_id>/join-link")
+    @login_required
+    def create_group_join_link(group_id):
+        db = require_database()
+        group = get_group(group_id)
+        if group.get("is_demo"):
+            abort(404)
+        require_group_permission(group, "manage_members")
+        try:
+            days = int(request.form.get("expires_days", "7"))
+            uses = int(request.form.get("max_uses", "25"))
+        except ValueError:
+            abort(400)
+        if days not in JOIN_LINK_EXPIRY_DAYS or uses not in JOIN_LINK_USE_CHOICES:
+            abort(400)
+        now = utc_now()
+        # A new link retires the old one, so a leaked link can be shut off.
+        db.group_join_links.update_many(
+            {"group_id": group["_id"], "status": "active"},
+            {"$set": {"status": "revoked", "revoked_at": now}},
+        )
+        token = secrets.token_urlsafe(24)
+        try:
+            db.group_join_links.insert_one({
+                "group_id": group["_id"],
+                "created_by_account_id": current_account_id(),
+                "token_hash": join_link_hash(token),
+                "token_encrypted": encrypt_calendar_secret(token),
+                "status": "active",
+                "uses": 0,
+                "max_uses": uses,
+                "created_at": now,
+                "expires_at": now + timedelta(days=days),
+            })
+        except DuplicateKeyError:
+            flash("Another link was just made for this group. Please try again.", "error")
+        else:
+            db.group_join_links.delete_many(
+                {"group_id": group["_id"], "status": "revoked", "revoked_at": {"$lt": now - timedelta(days=30)}}
+            )
+            flash("Invite link created. Anyone with it can join as a member until it expires or runs out.", "success")
+        return redirect(url_for("group_detail", group_id=group["_id"]))
+
+    @app.post("/groups/<group_id>/join-link/revoke")
+    @login_required
+    def revoke_group_join_link(group_id):
+        db = require_database()
+        group = get_group(group_id)
+        if group.get("is_demo"):
+            abort(404)
+        require_group_permission(group, "manage_members")
+        result = db.group_join_links.update_many(
+            {"group_id": group["_id"], "status": "active"},
+            {"$set": {"status": "revoked", "revoked_at": utc_now()}},
+        )
+        flash("Invite link turned off." if result.modified_count else "There was no active invite link.", "success")
+        return redirect(url_for("group_detail", group_id=group["_id"]))
+
+    @app.get("/join/<token>")
+    def join_group_link(token):
+        db = require_database()
+        link, group = lookup_join_link(db, token)
+        if not link:
+            return join_link_invalid_page()
+        account_id = current_account_id()
+        if account_id and (group.get("owner_account_id") == account_id or account_id in group.get("account_ids", [])):
+            session.pop("pending_join", None)
+            flash("You are already in this group.", "success")
+            return redirect(url_for("group_detail", group_id=group["_id"]))
+        if not account_id:
+            # Remembered so signing in or up comes back here; the person still has to confirm.
+            session["pending_join"] = token
+        return render_template("join_link.html", state="ready", group_name=group.get("name", "a group"), token=token)
+
+    @app.post("/join/<token>")
+    @login_required
+    def confirm_join_group_link(token):
+        db = require_database()
+        link, group = lookup_join_link(db, token)
+        if not link:
+            return join_link_invalid_page()
+        account_id = current_account_id()
+        session.pop("pending_join", None)
+        if group.get("owner_account_id") == account_id or account_id in group.get("account_ids", []):
+            flash("You are already in this group.", "success")
+            return redirect(url_for("group_detail", group_id=group["_id"]))
+        claimed = db.group_join_links.find_one_and_update(
+            {"_id": link["_id"], "status": "active", "expires_at": {"$gt": utc_now()}, "uses": {"$lt": link["max_uses"]}},
+            {"$inc": {"uses": 1}},
+        )
+        if not claimed:
+            return join_link_invalid_page()
+        member = ensure_account_member()
+        result = db.groups.update_one(
+            {"_id": group["_id"], "account_ids": {"$ne": account_id}},
+            {"$addToSet": {"member_ids": member["_id"], "account_ids": account_id},
+             "$set": {f"account_roles.{account_id}": "member"}},
+        )
+        if result.modified_count != 1:
+            db.group_join_links.update_one({"_id": link["_id"]}, {"$inc": {"uses": -1}})
+        flash(f"You joined {group['name']}.", "success")
         return redirect(url_for("group_detail", group_id=group["_id"]))
 
     @app.post("/notifications/read")
