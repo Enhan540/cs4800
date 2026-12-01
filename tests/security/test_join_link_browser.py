@@ -1,6 +1,7 @@
 """Make an invite link, copy it, then sign up through it in a second browser (real browser)."""
 
 import pytest
+from playwright.sync_api import expect
 
 from tests.security.test_browser import live_browser, sign_in  # noqa: F401
 
@@ -21,7 +22,7 @@ def test_make_copy_and_join_through_a_link(live_browser):  # noqa: F811
     link = field.input_value()
     assert "/join/" in link
     page.locator("[data-copy-target]").click()
-    assert page.locator("[data-copy-target]").inner_text() == "Copied"
+    expect(page.locator("[data-copy-target]")).to_have_text("Copied")
     assert page.evaluate("navigator.clipboard.readText()") == link
 
     # A brand-new visitor: sees only the group name, signs up, comes back, confirms.
