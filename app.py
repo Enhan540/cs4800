@@ -4171,6 +4171,8 @@ def create_app(database_override=None):
             "status": {"$ne": "resolved"},
         })
         if not notification or not notification.get("plan_id"):
+            if wants_json_response():
+                return jsonify({"ok": False, "error": "You already responded to this plan. Refresh to see it."}), 409
             abort(404)
         plan = get_plan(notification["plan_id"])
         group = db.groups.find_one({"_id": plan["group_id"]})
@@ -4192,7 +4194,11 @@ def create_app(database_override=None):
             {"$set": {f"rsvps.{member['_id']}": response}},
         )
         resolve_notification(db, notification["_id"], current_account_id())
-        if status == "attending" and get_user_plan_conflicts(plan, member["_id"]):
+        conflict = status == "attending" and bool(get_user_plan_conflicts(plan, member["_id"]))
+        if wants_json_response():
+            return jsonify({"ok": True, "status": status, "conflict": conflict,
+                            "unread_count": unread_count(db, current_account_id())})
+        if conflict:
             flash("Your RSVP was saved, but it conflicts with another scheduled plan.", "error")
         else:
             flash("RSVP updated successfully.", "success")
@@ -4958,6 +4964,14 @@ def create_app(database_override=None):
             {"_id": plan["_id"]},
             {"$set": {f"rsvps.{member_id}": response}},
         )
+        recipient_id = member_account_id(member)
+        if recipient_id and status != "pending":
+            # Answering on the plan page settles the "plan scheduled" notification too,
+            # so the notification drawer doesn't keep offering stale RSVP buttons.
+            db.notifications.update_many(
+                {"recipient_user_id": recipient_id, "type": PLAN_SCHEDULED, "plan_id": plan["_id"], "status": {"$ne": "resolved"}},
+                {"$set": {"status": "resolved", "read_at": utc_now()}},
+            )
         flash("RSVP updated successfully.", "success")
         return redirect(url_for("plan_detail", plan_id=plan["_id"]))
 
