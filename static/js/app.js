@@ -357,6 +357,24 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   });
 
+  const quickPlanDialog = document.getElementById("quick-plan-dialog");
+  document.querySelectorAll("[data-quick-plan]").forEach((button) => {
+    button.addEventListener("click", () => {
+      if (!quickPlanDialog) return;
+      const form = quickPlanDialog.querySelector("[data-quick-plan-form]");
+      const set = (name, value) => { form.elements[name].value = value; };
+      set("start_date", button.dataset.date); set("end_date", button.dataset.date);
+      set("earliest_time", button.dataset.start); set("latest_time", button.dataset.end);
+      set("duration_minutes", button.dataset.minutes); set("minimum_attendance", button.dataset.attending);
+      set("pick_date", button.dataset.date); set("pick_start", button.dataset.start); set("pick_end", button.dataset.pickEnd);
+      const card = button.closest("article");
+      const when = card ? card.querySelector("span")?.textContent : "";
+      quickPlanDialog.querySelector("[data-quick-plan-summary]").textContent = `${button.dataset.day}, ${when} · ${button.dataset.attending} available. Name it and confirm to schedule it right away.`;
+      showStableDialog(quickPlanDialog);
+      form.elements.title.focus();
+    });
+  });
+
   document.querySelectorAll("[data-dialog-open]").forEach((button) => {
     button.addEventListener("click", () => {
       const target = document.getElementById(button.dataset.dialogOpen);
@@ -1524,15 +1542,15 @@ document.addEventListener("DOMContentLoaded", () => {
   };
   const previewIssue = () => {
     const fields = planForm.elements;
-    const required = ["start_date", "end_date", "duration_minutes", "minimum_attendance"];
+    const required = ["duration_minutes", "minimum_attendance"];
     if (required.some((name) => !fields[name]?.value)) return {message: "Complete the scheduling fields to preview matching times."};
     const duration = Number(fields.duration_minutes.value);
     const minimum = Number(fields.minimum_attendance.value);
     if (!Number.isInteger(duration) || duration < 1) return {field: "duration_minutes", message: "Meeting duration must be a positive whole number."};
     if (!Number.isInteger(minimum) || minimum < 1) return {field: "minimum_attendance", message: "Minimum attendance must be at least one."};
     if (minimum > Number(fields.minimum_attendance.max)) return {field: "minimum_attendance", message: "Minimum attendance cannot exceed the group size."};
-    if (fields.end_date.value < fields.start_date.value) return {field: "end_date", message: "End date must be on or after the start date."};
-    const days = (Date.parse(`${fields.end_date.value}T00:00:00Z`) - Date.parse(`${fields.start_date.value}T00:00:00Z`)) / 86400000;
+    if (fields.start_date.value && fields.end_date.value && fields.end_date.value < fields.start_date.value) return {field: "end_date", message: "End date must be on or after the start date."};
+    const days = fields.start_date.value && fields.end_date.value ? (Date.parse(`${fields.end_date.value}T00:00:00Z`) - Date.parse(`${fields.start_date.value}T00:00:00Z`)) / 86400000 : 0;
     if (days > 366) return {field: "end_date", message: "Date range must be one year or less."};
     if (fields.earliest_time.value && fields.latest_time.value && fields.latest_time.value <= fields.earliest_time.value) return {field: "latest_time", message: "Latest allowed time must be later than earliest allowed time."};
     return null;
@@ -1549,7 +1567,7 @@ document.addEventListener("DOMContentLoaded", () => {
       ? `No full-duration time meets these requirements. Showing shorter options; the best is ${diagnostic.best_shorter_minutes} minutes with ${diagnostic.shorter_attendance}/${diagnostic.total_members} available.`
       : planForm.elements.plan_id ? "Pick a time to save your changes and schedule the plan in one step."
       : (planForm.elements.title?.value.trim() ? "Pick a time to create and schedule the plan in one step." : "Name your plan above, then pick a time to schedule it in one step.");
-    results.slice(0, 5).forEach((result, index) => {
+    results.slice(0, 10).forEach((result, index) => {
       const card = document.createElement("article"); card.className = "preview-result";
       const title = document.createElement("strong"); title.textContent = `${result.day}, ${result.date}`;
       const time = document.createElement("span"); time.textContent = `${formatTime(Number(result.start.slice(0, 2)) * 60 + Number(result.start.slice(3))) } – ${formatTime(Number(result.end.slice(0, 2)) * 60 + Number(result.end.slice(3)))}`;

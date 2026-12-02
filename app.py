@@ -790,6 +790,8 @@ def create_app(database_override=None):
                 pass
         return values
 
+    DEFAULT_SEARCH_DAYS = 90
+
     def validate_plan_form(form, group_size, require_title=True):
         values = {
             "title": form.get("title", "").strip(),
@@ -815,10 +817,14 @@ def create_app(database_override=None):
             values["minimum_attendance"] = 0
 
         parsed_start = parsed_end = None
+        if not values["start_date"]:
+            values["start_date"] = date.today().isoformat()  # Optional: blank means from today onward.
         try:
             parsed_start = parse_date(values["start_date"])
         except (TypeError, ValueError):
             add_error("start_date", "Please enter a valid start date.")
+        if not values["end_date"] and parsed_start:
+            values["end_date"] = (parsed_start + timedelta(days=DEFAULT_SEARCH_DAYS)).isoformat()
         try:
             parsed_end = parse_date(values["end_date"])
         except (TypeError, ValueError):
@@ -4546,11 +4552,9 @@ def create_app(database_override=None):
     PREVIEW_SORTS = ("people", "longest", "soonest")
 
     def default_plan_form(group_size):
-        """Starting values so Create plan shows suggested times before anything is typed."""
-        today = date.today()
+        """Starting values so Create plan shows suggested times before anything is typed (dates are optional)."""
         return {
-            "title": "", "start_date": today.isoformat(),
-            "end_date": (today + timedelta(days=13)).isoformat(),
+            "title": "", "start_date": "", "end_date": "",
             "duration_minutes": "60", "minimum_attendance": str(max(1, (group_size + 1) // 2)),
         }
 
@@ -4592,7 +4596,7 @@ def create_app(database_override=None):
             if errors:
                 for error in errors:
                     flash(error, "error")
-                return render_template("plan_create.html", group=group, form=request.form), 400
+                return render_template("plan_create.html", group=group, form=request.form, default_search_days=DEFAULT_SEARCH_DAYS), 400
 
             values.update({
                 "group_id": group["_id"],
@@ -4622,7 +4626,7 @@ def create_app(database_override=None):
                       else "Plan created. No times meet the current requirements yet.", "success")
             return redirect(url_for("plan_detail", plan_id=result.inserted_id))
         form = prefill_from_best_time(request.args, group_size) or default_plan_form(group_size)
-        return render_template("plan_create.html", group=group, form=form)
+        return render_template("plan_create.html", group=group, form=form, default_search_days=DEFAULT_SEARCH_DAYS)
 
     @app.post("/groups/<group_id>/schedule-preview")
     @login_required

@@ -1,5 +1,6 @@
 """Best-times ordering choices, the ready-made create form, and picking a time while editing a plan."""
 
+import re
 from datetime import date, timedelta
 
 import pytest
@@ -51,14 +52,47 @@ def test_the_preview_accepts_a_sort_choice_and_ignores_junk(secured):
     assert "window_minutes" in client.post(url, headers=headers, data={**data, "sort": "longest"}).get_json()["results"][0]
 
 
-def test_the_create_form_opens_with_dates_ready_so_times_show_immediately(secured):
+def test_the_create_form_has_optional_dates_and_a_sort_choice(secured):
     app, db, ids, password = secured
     client, _ = signed_in(app, db, "owner", password)
     html = client.get(f"/groups/{ids['group']}/plans/create").get_data(as_text=True)
-    today = date.today()
-    assert f'value="{today.isoformat()}"' in html
-    assert f'value="{(today + timedelta(days=13)).isoformat()}"' in html
     assert 'name="sort"' in html
+    for field in ("start_date", "end_date"):
+        tag = re.search(rf'<input id="{field}"[^>]*>', html).group(0)
+        assert "required" not in tag and 'value=""' in tag
+
+
+def test_blank_dates_mean_from_today_onward_for_preview_and_create(secured):
+    app, db, ids, password = secured
+    everyone_free(db, ids)
+    client, headers = signed_in(app, db, "owner", password)
+    data = plan_form(start_date="", end_date="")
+    preview = client.post(f"/groups/{ids['group']}/schedule-preview", headers=headers,
+                          data={k: v for k, v in data.items() if k != "title"}).get_json()
+    assert preview["success"] is True and preview["results"]
+    assert all(item["date"] >= date.today().isoformat() for item in preview["results"])
+    assert client.post(f"/groups/{ids['group']}/plans/create", headers=headers, data=data).status_code == 302
+    plan = db.plans.find_one({"title": "Picked plan"})
+    assert plan["start_date"] == date.today().isoformat()
+    assert plan["end_date"] == (date.today() + timedelta(days=90)).isoformat()
+
+
+def test_a_bad_date_is_still_rejected(secured):
+    app, db, ids, password = secured
+    client, headers = signed_in(app, db, "owner", password)
+    assert client.post(f"/groups/{ids['group']}/plans/create", headers=headers,
+                       data=plan_form(start_date="nonsense")).status_code == 400
+
+
+def test_plan_this_time_opens_a_name_and_confirm_dialog_for_planners_only(secured):
+    app, db, ids, password = secured
+    everyone_free(db, ids)
+    owner, headers = signed_in(app, db, "owner", password)
+    html = owner.get(f"/groups/{ids['group']}").get_data(as_text=True)
+    assert "data-quick-plan-form" in html and "data-quick-plan " in html and "Confirm plan" in html
+    member, _ = signed_in(app, db, "member", password)
+    body = member.get(f"/groups/{ids['group']}").get_data(as_text=True)
+    assert "data-quick-plan" not in body and "quick-plan-dialog" not in body
 
 
 def test_picking_a_time_while_editing_saves_and_schedules(secured):

@@ -17,10 +17,23 @@ def test_plan_this_time_then_schedule_a_previewed_time(live_browser):  # noqa: F
                                         "start_time": "09:00", "end_time": "12:00", "status": "available"})
     sign_in(page, base, "owner", password)
     page.goto(f"{base}/groups/{ids['group']}")
+    # One click, a name, confirm: scheduled without visiting the create page.
     page.locator(".best-availability-plan").first.click()
-    page.wait_for_url("**/plans/create**")
+    dialog = page.locator("#quick-plan-dialog")
+    dialog.wait_for(state="visible")
+    dialog.get_by_role("button", name="Confirm plan").click()
+    assert db.plans.find_one({"title": "Quick"}) is None  # a name is required
+    dialog.locator("input[name=title]").fill("Quick")
+    dialog.get_by_role("button", name="Confirm plan").click()
+    page.wait_for_url("**/plans/*")
+    quick = db.plans.find_one({"title": "Quick"})
+    assert quick["status"] == "scheduled" and quick["scheduled_start"].hour == 9
+
+    # The create page still schedules a previewed time from a prefilled link.
+    page.goto(f"{base}/groups/{ids['group']}/plans/create?date={quick['start_date']}&start=09:00&end=12:00&attending=3")
     assert page.input_value("input[name=earliest_time]") == "09:00"
     assert page.input_value("input[name=latest_time]") == "12:00"
+    assert page.locator(".preview-results").evaluate("el => getComputedStyle(el).overflowY") == "auto"
 
     # Leaving the title empty keeps the browser from submitting.
     page.locator(".preview-choose").first.wait_for()
@@ -31,4 +44,5 @@ def test_plan_this_time_then_schedule_a_previewed_time(live_browser):  # noqa: F
     page.locator(".preview-choose").first.click()
     page.wait_for_url("**/plans/*")
     plan = db.plans.find_one({"title": "Brunch"})
-    assert plan["status"] == "scheduled" and plan["scheduled_start"].hour == 9
+    # 09:00-11:00 is now taken by the quick plan, so the first free time starts at 11:00.
+    assert plan["status"] == "scheduled" and plan["scheduled_start"].hour == 11
