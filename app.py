@@ -20,6 +20,7 @@ from flask_login import LoginManager, UserMixin, current_user, login_required, l
 from pymongo import ASCENDING, DESCENDING, MongoClient, ReturnDocument
 from pymongo.errors import DuplicateKeyError, PyMongoError
 from werkzeug.security import check_password_hash, generate_password_hash
+from werkzeug.utils import safe_join
 from cryptography.fernet import Fernet, InvalidToken
 import requests
 
@@ -1822,6 +1823,24 @@ def create_app(database_override=None):
         token = issue_account_token(db, account["_id"], "verify_email", email)
         return send_verification_email(app, recipient=email, token=token)
 
+    static_versions = {}
+
+    @app.url_defaults
+    def version_static_files(endpoint, values):
+        """Add ?v=<content hash> to static URLs so browsers can cache them for a year safely."""
+        filename = values.get("filename")
+        if endpoint != "static" or not filename or "v" in values:
+            return
+        if filename not in static_versions:
+            path = safe_join(app.static_folder, filename)
+            try:
+                with open(path, "rb") as handle:
+                    static_versions[filename] = hashlib.sha256(handle.read()).hexdigest()[:12]
+            except (OSError, TypeError):
+                static_versions[filename] = ""
+        if static_versions[filename]:
+            values["v"] = static_versions[filename]
+
     SIGNUP_SOURCE = re.compile(r"[a-z0-9][a-z0-9_-]{0,31}")
 
     @app.before_request
@@ -1845,6 +1864,8 @@ def create_app(database_override=None):
 
     @app.before_request
     def enforce_legacy_password_setup():
+        if request.endpoint == "static":
+            return None  # Public files never need the account lookup.
         if (current_user.is_authenticated and legacy_password_setup_pending(current_user.document)
                 and request.endpoint not in {"account", "change_password", "logout", "static", "privacy", "terms"}):
             return redirect(url_for("account"))
@@ -1852,7 +1873,7 @@ def create_app(database_override=None):
 
     @app.before_request
     def enforce_username_setup():
-        if not current_user.is_authenticated:
+        if request.endpoint == "static" or not current_user.is_authenticated:
             return None
         username = str(getattr(current_user, "username", "") or "").strip()
         if username and not username_error(username):

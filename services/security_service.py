@@ -217,6 +217,9 @@ def init_security(app, database):
             response.headers["Content-Security-Policy"] = response.headers["Content-Security-Policy"].replace(" https://fonts.googleapis.com", "").replace(" https://fonts.gstatic.com", "")
         if request.endpoint != "static":
             response.headers["Cache-Control"] = "no-store"
+        elif request.args.get("v") and response.status_code == 200:
+            # Versioned by content hash in the URL, so a changed file gets a new URL.
+            response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
         if production:
             response.headers["Strict-Transport-Security"] = "max-age=31536000"
         return response
