@@ -357,6 +357,24 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   });
 
+  const quickPlanDialog = document.getElementById("quick-plan-dialog");
+  document.querySelectorAll("[data-quick-plan]").forEach((button) => {
+    button.addEventListener("click", () => {
+      if (!quickPlanDialog) return;
+      const form = quickPlanDialog.querySelector("[data-quick-plan-form]");
+      const set = (name, value) => { form.elements[name].value = value; };
+      set("start_date", button.dataset.date); set("end_date", button.dataset.date);
+      set("earliest_time", button.dataset.start); set("latest_time", button.dataset.end);
+      set("duration_minutes", button.dataset.minutes); set("minimum_attendance", button.dataset.attending);
+      set("pick_date", button.dataset.date); set("pick_start", button.dataset.start); set("pick_end", button.dataset.pickEnd);
+      const card = button.closest("article");
+      const when = card ? card.querySelector("span")?.textContent : "";
+      quickPlanDialog.querySelector("[data-quick-plan-summary]").textContent = `${button.dataset.day}, ${when} · ${button.dataset.attending} available. Name it and confirm to schedule it right away.`;
+      showStableDialog(quickPlanDialog);
+      form.elements.title.focus();
+    });
+  });
+
   document.querySelectorAll("[data-dialog-open]").forEach((button) => {
     button.addEventListener("click", () => {
       const target = document.getElementById(button.dataset.dialogOpen);
@@ -1524,15 +1542,15 @@ document.addEventListener("DOMContentLoaded", () => {
   };
   const previewIssue = () => {
     const fields = planForm.elements;
-    const required = ["start_date", "end_date", "duration_minutes", "minimum_attendance"];
+    const required = ["duration_minutes", "minimum_attendance"];
     if (required.some((name) => !fields[name]?.value)) return {message: "Complete the scheduling fields to preview matching times."};
     const duration = Number(fields.duration_minutes.value);
     const minimum = Number(fields.minimum_attendance.value);
     if (!Number.isInteger(duration) || duration < 1) return {field: "duration_minutes", message: "Meeting duration must be a positive whole number."};
     if (!Number.isInteger(minimum) || minimum < 1) return {field: "minimum_attendance", message: "Minimum attendance must be at least one."};
     if (minimum > Number(fields.minimum_attendance.max)) return {field: "minimum_attendance", message: "Minimum attendance cannot exceed the group size."};
-    if (fields.end_date.value < fields.start_date.value) return {field: "end_date", message: "End date must be on or after the start date."};
-    const days = (Date.parse(`${fields.end_date.value}T00:00:00Z`) - Date.parse(`${fields.start_date.value}T00:00:00Z`)) / 86400000;
+    if (fields.start_date.value && fields.end_date.value && fields.end_date.value < fields.start_date.value) return {field: "end_date", message: "End date must be on or after the start date."};
+    const days = fields.start_date.value && fields.end_date.value ? (Date.parse(`${fields.end_date.value}T00:00:00Z`) - Date.parse(`${fields.start_date.value}T00:00:00Z`)) / 86400000 : 0;
     if (days > 366) return {field: "end_date", message: "Date range must be one year or less."};
     if (fields.earliest_time.value && fields.latest_time.value && fields.latest_time.value <= fields.earliest_time.value) return {field: "latest_time", message: "Latest allowed time must be later than earliest allowed time."};
     return null;
@@ -1547,17 +1565,28 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     message.textContent = diagnostic?.reason === "duration_unmet"
       ? `No full-duration time meets these requirements. Showing shorter options; the best is ${diagnostic.best_shorter_minutes} minutes with ${diagnostic.shorter_attendance}/${diagnostic.total_members} available.`
-      : "Preview only — save the plan before scheduling a time.";
-    results.slice(0, 5).forEach((result, index) => {
+      : planForm.elements.plan_id ? "Pick a time to save your changes and schedule the plan in one step."
+      : (planForm.elements.title?.value.trim() ? "Pick a time to create and schedule the plan in one step." : "Name your plan above, then pick a time to schedule it in one step.");
+    results.slice(0, 10).forEach((result, index) => {
       const card = document.createElement("article"); card.className = "preview-result";
       const title = document.createElement("strong"); title.textContent = `${result.day}, ${result.date}`;
       const time = document.createElement("span"); time.textContent = `${formatTime(Number(result.start.slice(0, 2)) * 60 + Number(result.start.slice(3))) } – ${formatTime(Number(result.end.slice(0, 2)) * 60 + Number(result.end.slice(3)))}`;
       const attendance = document.createElement("span"); attendance.textContent = `${result.attendance}/${result.group_size} available`;
       const explanation = document.createElement("span");
+      const windowNote = result.window_minutes > result.available_duration_minutes ? `Open for ${result.window_minutes} min` : "";
       const unavailable = result.group_size - result.attendance;
-      explanation.textContent = unavailable ? `${unavailable} unavailable` : "Everyone available";
+      explanation.textContent = [unavailable ? `${unavailable} unavailable` : "Everyone available", windowNote].filter(Boolean).join(" · ");
       const badge = document.createElement("span"); badge.className = result.exact_match ? "preview-badge" : "preview-badge alternative"; badge.textContent = index === 0 ? (result.exact_match ? "Best Match" : "Best shorter option") : result.exact_match ? "Exact match" : `Shorter option · ${result.available_duration_minutes} min`;
-      card.append(title, time, attendance, explanation, badge); resultsContainer.append(card);
+      const choose = document.createElement("button"); choose.type = "button"; choose.className = result.exact_match ? "button preview-choose" : "button secondary preview-choose";
+      choose.textContent = result.exact_match ? "Schedule this time" : "Schedule this shorter time";
+      choose.addEventListener("click", () => {
+        if (!planForm.reportValidity()) return;
+        const pick = (name) => planForm.querySelector(`[data-pick="${name}"]`);
+        pick("date").value = result.date; pick("start").value = result.start; pick("end").value = result.end;
+        pick("shorter").value = result.exact_match ? "" : "yes";
+        planForm.submit();
+      });
+      card.append(title, time, attendance, explanation, badge, choose); resultsContainer.append(card);
     });
   };
   const requestPreview = async () => {
@@ -1578,6 +1607,8 @@ document.addEventListener("DOMContentLoaded", () => {
       if (data.calendar_warnings?.length) message.textContent += " " + data.calendar_warnings.join(" ");
     } catch (_error) { if (thisRequest === requestNumber) { resultsContainer.replaceChildren(); message.textContent = "Preview is temporarily unavailable. You can still save the plan."; } }
   };
-  watchedNames.forEach((name) => { const field = planForm.elements[name]; if (field) field.addEventListener("input", () => { window.clearTimeout(timer); timer = window.setTimeout(requestPreview, 400); }); });
+  planForm.elements.sort?.addEventListener("change", requestPreview);
+  planForm.elements.title?.addEventListener("input", () => { if (!planForm.elements.plan_id &&resultsContainer.children.length && /^(Pick a time|Name your plan)/.test(message.textContent)) message.textContent = planForm.elements.title.value.trim() ? "Pick a time to create and schedule the plan in one step." : "Name your plan above, then pick a time to schedule it in one step."; });
+  watchedNames.forEach((name) => { const field = planForm.elements[name]; if (field) field.addEventListener("input", () => { planForm.querySelectorAll("[data-pick]").forEach((hidden) => { hidden.value = ""; }); window.clearTimeout(timer); timer = window.setTimeout(requestPreview, 400); }); });
   requestPreview();
 });

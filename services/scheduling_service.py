@@ -55,9 +55,10 @@ def _merged_intervals(member_ids, availability_records):
     return intervals
 
 
-def _make_result(current, start, end, available_ids, all_members, requested_duration, is_exact):
+def _make_result(current, start, end, available_ids, all_members, requested_duration, is_exact, window_end=None):
     available_set = set(available_ids)
     return {
+        "window_minutes": (window_end if window_end is not None else end) - start,
         "date": current.isoformat(),
         "day": current.strftime("%A"),
         "start_time": format_time(start),
@@ -122,9 +123,16 @@ def _exact_matches_for_day(
             )
         ]
         if len(available_ids) >= minimum_attendance:
+            # How long everyone attending stays free from this start, so "longest window" can rank it.
+            window_end = min(
+                max(block_end for block_start, block_end in effective_by_member[member_id]
+                    if block_start <= candidate_start and block_end >= candidate_end)
+                for member_id in available_ids
+            )
             matches.append(
                 _make_result(
-                    current, candidate_start, candidate_end, available_ids, members, duration_minutes, True
+                    current, candidate_start, candidate_end, available_ids, members, duration_minutes, True,
+                    window_end=min(window_end, latest),
                 )
             )
     return matches
@@ -178,7 +186,7 @@ def _alternative_matches_for_day(
 def find_matching_times(
     *, member_ids, availability_records, start_date, end_date, duration_minutes,
     earliest_time=None, latest_time=None, minimum_attendance=1, max_results=10,
-    increment_minutes=30, busy_intervals_by_member=None, timezone_name="UTC",
+    increment_minutes=30, busy_intervals_by_member=None, timezone_name="UTC", sort="people",
 ):
     """Return full-duration matches, or the best shorter alternatives if none exist."""
     start = parse_date(start_date)
@@ -225,9 +233,18 @@ def find_matching_times(
         current += timedelta(days=1)
 
     results = exact_matches if exact_matches else alternatives
-    results.sort(key=lambda match: (
-        -match["attendance_count"],
-        -match["available_duration_minutes"] if not match["is_exact"] else 0,
-        match["date"], match["start_time"],
-    ))
+    orderings = {
+        "people": lambda match: (
+            -match["attendance_count"],
+            -match["available_duration_minutes"] if not match["is_exact"] else 0,
+            match["date"], match["start_time"],
+        ),
+        "longest": lambda match: (
+            -match["window_minutes"], -match["attendance_count"], match["date"], match["start_time"],
+        ),
+        "soonest": lambda match: (
+            match["date"], match["start_time"], -match["attendance_count"],
+        ),
+    }
+    results.sort(key=orderings.get(sort, orderings["people"]))
     return results[:max_results]
