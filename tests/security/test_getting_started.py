@@ -1,5 +1,6 @@
 """The getting-started checklist ticks itself from real data and can be hidden and restored."""
 
+import re
 import copy
 
 import pytest
@@ -201,7 +202,7 @@ def test_markup_hooks_and_script_are_wired_for_signed_in_pages_only(secured):
                  "data-gs-action", 'data-gs-summary="card"', "data-gs-note hidden"):
         assert hook in dashboard, hook
     assert 'data-gs-summary="popup"' in client.get("/groups").get_data(as_text=True)
-    assert '<script src="/static/js/getting-started.js" data-status-url="/account/getting-started/status" defer></script>' in dashboard
+    assert re.search(r'<script src="/static/js/getting-started\.js\?v=[0-9a-f]{12}" data-status-url="/account/getting-started/status" defer></script>', dashboard)
     script = client.get("/static/js/getting-started.js")
     assert script.status_code == 200 and b"prefers-reduced-motion" in script.data and b"container.animate" in script.data
     assert "getting-started.js" not in app.test_client().get("/login").get_data(as_text=True)
