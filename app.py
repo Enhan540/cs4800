@@ -3597,6 +3597,10 @@ def create_app(database_override=None):
                     "available_count": block["available_count"],
                     "total_count": block["total_members"],
                 })
+        today = date.today()
+        # Past days can't be planned, so they only fill the list when the week has nothing left.
+        if any(item["date"] >= today for item in best_availability):
+            best_availability = [item for item in best_availability if item["date"] >= today]
         best_availability.sort(key=lambda item: (
             -item["available_count"],
             -(item["end_minutes"] - item["start_minutes"]),
@@ -3640,7 +3644,7 @@ def create_app(database_override=None):
             can_manage_group=group_is_owner(group),
             can_invite=not group.get("is_demo") and (group_is_owner(group) or has_group_permission(group, "manage_members")),
             can_plan_from_best=has_group_permission(group, "manage_plans"),
-            today_date=date.today(),
+            today_date=today,
             pending_invitees=pending_invitees,
             join_link=current_join_link(db, group) if not group.get("is_demo") and (group_is_owner(group) or has_group_permission(group, "manage_members")) else None,
             join_link_expiry_days=JOIN_LINK_EXPIRY_DAYS,
