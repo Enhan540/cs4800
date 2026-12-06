@@ -95,6 +95,28 @@ def test_plan_this_time_opens_a_name_and_confirm_dialog_for_planners_only(secure
     assert "data-quick-plan" not in body and "quick-plan-dialog" not in body
 
 
+def test_late_in_the_week_best_availability_skips_days_already_past(secured, monkeypatch):
+    import app as app_module
+
+    class Sunday(date):
+        @classmethod
+        def today(cls):
+            return cls(2027, 1, 10)
+
+    monkeypatch.setattr(app_module, "date", Sunday)
+    app, db, ids, password = secured
+    everyone_free(db, ids)
+    owner, _ = signed_in(app, db, "owner", password)
+    html = owner.get(f"/groups/{ids['group']}").get_data(as_text=True)
+    best = html.split('aria-label="Best availability"', 1)[1].split('<div class="group-availability-layout"', 1)[0]
+    assert "<strong>Sunday</strong>" in best and "<strong>Monday</strong>" not in best
+    assert "data-quick-plan " in best
+    # A past week still lists its best times, just without the button.
+    past =owner.get(f"/groups/{ids['group']}?week_start=2026-12-28").get_data(as_text=True)
+    best = past.split('aria-label="Best availability"', 1)[1].split('<div class="group-availability-layout"', 1)[0]
+    assert "<strong>Monday</strong>" in best and "data-quick-plan " not in best
+
+
 def test_picking_a_time_while_editing_saves_and_schedules(secured):
     app, db, ids, password = secured
     everyone_free(db, ids)
